@@ -99,7 +99,7 @@ function initGL(){
  return vec3(dot(texelFetch(pose,ivec2(0,n),0),p),dot(texelFetch(pose,ivec2(1,n),0),p),dot(texelFetch(pose,ivec2(2,n),0),p));}
  void main(){vec3 p=vec3(0.);for(int i=0;i<4;i++){if(weights[i]>0.)p+=weights[i]*skin(int(bones[i]));}
  float x=p.z*at.z+p.x*at.w;float z=p.z*at.w-p.x*at.z;
- gl_Position=vec4(at.x+x*.155,at.y+p.y*.34+z*.13,(at.y+z*.12-p.y*.05)*.5,1.);v=uv;}`)
+ gl_Position=vec4(at.x+x*.115,at.y+p.y*.252+z*.13,(at.y+z*.12-p.y*.05)*.5,1.);v=uv;}`)
  shader(gl.FRAGMENT_SHADER,`precision highp float;uniform sampler2D diffuse;uniform float flash;in vec2 v;out vec4 color;
  void main(){vec3 rgb=texture(diffuse,v).rgb;color=vec4(mix(rgb,vec3(1.),flash),1.);}`)
  gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
@@ -110,7 +110,7 @@ function initGL(){
  gl.activeTexture(gl.TEXTURE0)
 }
 async function model(name){
- const response=await fetch('models/'+name+'.gz')
+ const response=await fetch('models/'+name+'.gz?v=6')
  if(!response.ok)throw Error(name+' '+response.status)
  let data=await response.arrayBuffer()
  if(new Uint8Array(data)[0]===31)data=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
@@ -146,18 +146,27 @@ async function preload(ids,k){
  let done=0
  async function task(){while(list.length&&key===k){
  const n=list.pop(),m=await model(n);if(key!==k){m.dispose();return}
+ for(let slot=0;slot<=3;slot++){
+ const stem=n+slot
+ if(slot&&stem!=='Jane3')new Image().src='battle/fx'+stem+'.jpg'
+ if(impacts.has(stem))new Image().src='battle/hit'+stem+'.jpg'
+ }
  assets.set(n,m);say('영웅 로딩 '+(++done)+' / '+new Set(ids).size)
  }}
  await Promise.all([task(),task(),task()])
 }
+const ranks={"1":30,"2":10,"3":20,"4":30,"5":30,"7":20,"8":10,"9":30,"10":10,"11":20,"12":20,"13":20,"15":30,"16":10,"17":10,"18":30,"20":30,"21":30,"22":10,"23":30,"24":20,"25":30,"27":10,"29":10,"30":10,"31":10,"34":20,"44":30,"63":30,"65":20,"71":30}
 function startScene(ids){
  cancelAnimationFrame(animLoop)
  let prev=performance.now()
  document.querySelectorAll('.hp,.amount,.burst').forEach(el=>el.remove())
  actors=ids.map((id,i)=>{const own=(i>>2)===side,dir=own?1:-1
- const melee=[1,4,5,9,15,18,20,21,23,25,44,63,71].includes(id)
+ const rank=ranks[id],melee=rank===30
+ const team=ids.slice((i>>2)*4,(i>>2)*4+4),row=team.filter(v=>ranks[v]===rank)
+ const index=row.indexOf(id)-(row.length-1)/2,lane=-.245+index*.232+(rank===20?.089:0)
+ const home=-dir*((melee?.104:rank===20?.46:.716)+Math.abs(index)*.036)
  const bar=document.createElement('div');bar.className='hp'+(own?'':' foe');bar.innerHTML='<u></u>';$('stage').append(bar)
- return {id,m:assets.get(code(id)),dir,bar,melee,x:-dir*(1.02+.065*(i%4)),lane:.045-(i%4)*.175,y:.045-(i%4)*.175,clip:0,time:0,flash:0}})
+ return {id,m:assets.get(code(id)),dir,bar,melee,x:-dir*(1.02+.065*(i%4)),home,lane,y:lane,clip:0,time:0,flash:0}})
  if(!gl||!program)return
  gl.viewport(0,0,scene.width,scene.height)
  const at=gl.getUniformLocation(program,'at'),flash=gl.getUniformLocation(program,'flash')
@@ -169,19 +178,22 @@ function startScene(ids){
  if(!a.m)continue
  const {clips,bones,draws}=a.m
  const t=actors[a.target],enemy=t&&t.dir!==a.dir&&t.clip!==6
- let x=-a.dir*(a.melee?.15:.55+Math.round((.045-a.lane)/.175)%2*.17)
- if(enemy&&a.melee)x=t.x-a.dir*.27
+ let x=a.home
+ if(a.melee&&enemy&&!t.melee)x=t.x-a.dir*.217
+ else if(a.melee&&!enemy&&a.target!=null)x=a.x
  const dy=(enemy&&a.melee&&!t.melee?t.lane*.74+a.lane*.26:a.lane)-a.y,dx=x-a.x,run=a.clip<6&&Math.hypot(dx,dy)>.018
  if(run)a.y+=Math.sign(dy)*Math.min(Math.abs(dy),dt*.0012)
- if(run)a.x+=Math.sign(dx)*Math.min(Math.abs(dx),dt*.00094)
- a.bar.style.left=(50+a.x*50)+'%';a.bar.style.top=(20-a.y*40)+'%'
+ if(run)a.x+=Math.sign(dx)*Math.min(Math.abs(dx),dt*.00114)
+ a.bar.style.left=(50+a.x*50)+'%';a.bar.style.top=(26-a.y*40)+'%'
  let elapsed=Math.max(0,now-a.time)
  if(a.clip>0&&a.clip<6&&elapsed>=a.duration)a.clip=0
- const k=run&&clips[8]?8:a.clip,clip=clips[k]||(k===4&&clips[3])||clips[1]||clips[0]
- const phase=k===0||k===8?(now%clip.len)/clip.len:Math.min(1,elapsed/(k>=6?clip.len:a.duration))
+ const k=run&&clips[8]&&a.clip<2?8:a.clip,clip=clips[k]||(k===4&&clips[3])||clips[1]||clips[0]
+ if(a.lastK!==k){if(a.pose)a.from=a.pose.slice();a.lastK=k;a.change=now}
+ const phase=k===0||k===8?((now-a.change)%clip.len)/clip.len:Math.min(1,elapsed/(k>=6?clip.len:a.duration))
  const f=phase*(clip.count-1),size=bones*12,idx=Math.floor(f)*size,end=Math.min(idx+size,clip.values.length-size)
  const pose=a.pose??=new Float32Array(size),mix=f%1
  for(let h=0;h<size;h++)pose[h]=clip.values[idx+h]*(1-mix)+clip.values[end+h]*mix
+ if(a.from){const weight=Math.min(1,(now-a.change)/88);for(let h=0;h<size;h++)pose[h]+= (a.from[h]-pose[h])*(1-weight);if(weight===1)a.from=null}
  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,boneTex)
  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,3,bones,0,gl.RGBA,gl.FLOAT,pose)
  gl.activeTexture(gl.TEXTURE0)
@@ -224,10 +236,49 @@ function showTeams(g){
  $('panel').append(item)
  }
 }
-function burst(a,slot,target){
- const im=new Image();im.className='burst';im.src='battle/f'+a.id+'_'+slot+'.png'
- im.style.left=(50+target.x*50)+'%';im.style.top=(35-target.y*40)+'%'
- $('stage').append(im);setTimeout(()=>im.remove(),700)
+const impacts=new Set(["Annette0","Annette1","Annette2","Annette3","Arch0","Arch1","Arch3","Baudouin0","Baudouin1","Baudouin2","Baudouin3","Clause2","Cleo0","Cleo1","Cleo2","Demia0","Demia1","Demia3","Dimael1","Dimael2","Ell0","Ell1","Ell2","Ell3","Epis0","Epis1","Epis2","Epis3","Frey0","Frey1","Frey2","Frey3","Gau0","Gau2","Jane1","Jane2","Jane3","Kaulah0","Kaulah1","Kaulah2","Kaulah3","Kirze2","Kirze3","Lakrak0","Lakrak1","Lakrak2","Lakrak3","Leo0","Leo1","Leo2","Leo3","Lorraine0","Lorraine1","Lorraine2","Lorraine3","Luna1","Luna2","Luna3","Maria0","Maria1","Maria2","Maria3","Mirianne0","Mirianne1","Mirianne3","Miruru1","Miruru2","Miruru3","Morrah0","Morrah1","Morrah2","Morrah3","Naila1","Naila2","Naila3","Priscilla3","Reina0","Reina1","Reina3","Rephy0","Rephy1","Rephy2","Rephy3","Rodina1","Rodina2","Rodina3","Roi1","Roi2","Roi3","Selene0","Selene1","Selene2","Sonia1","Sonia2"])
+function burst(a,slot,target,hit=false){
+ const name=code(a.id)+slot,impact=hit&&impacts.has(name)
+ if(!slot&&!impact)return
+ const sheet=impact||(!hit&&name!=='Jane3'),el=document.createElement('div')
+ const url=sheet?(impact?'hit':'fx')+name+'.jpg':'f'+a.id+'_'+slot+'.png'
+ el.className='burst';el.style.backgroundImage='url(battle/'+url+')'
+ el.style.backgroundSize=sheet?'400% 400%':'100% 100%'
+ el.style.width=(!slot?12:hit?18:27)+'%'
+ el.style.maskImage='radial-gradient(ellipse,#000 46%,transparent 72%)'
+ el.style.aspectRatio='1';el.style.animation='none'
+ $('stage').append(el)
+ const begin=performance.now(),duration=hit?620:Math.min(1360,a.duration||1000)
+ function frame(now){
+ const p=Math.max(0,(now-begin)/duration)
+ if(p>=1||!el.isConnected||$('battle').hidden){el.remove();return}
+ const f=Math.floor(p*16)
+ if(sheet)el.style.backgroundPosition=(f%4*100/3)+'% '+(Math.floor(f/4)*100/3)+'%'
+ el.style.left=(50+target.x*50)+'%';el.style.top=(35-target.y*40)+'%'
+ el.style.transform='translate(-50%,-50%) scaleX('+a.dir+') scale('+(.78+.32*p)+')'
+ el.style.opacity=Math.min(1,p*9,(1-p)*4)*(hit?.87:.78)
+ requestAnimationFrame(frame)
+ }
+ requestAnimationFrame(frame)
+}
+function floating(target,type,value,critical,block,shield){
+ const number=document.createElement('div')
+ number.className='amount '+type+(critical?' crit':'')
+ const glyph=(name,tag=false)=>{const img=new Image();img.src='battle/d'+name+'.png';img.style.height=tag?'.85em':'1em';number.append(img)}
+ if(type==='miss'||type==='resist')glyph(type==='miss'?'Text_Miss':'Text_Resist',true)
+ else{
+ if(block)glyph('Text_Block',true)
+ if(critical)glyph('Text_Critical',true)
+ if(type==='heal')glyph('Char_Plus')
+ for(const digit of String(Math.max(0,Math.round(value))))glyph(digit)
+ number.setAttribute('aria-label',String(value))
+ }
+ number.style.filter='drop-shadow(1px 1px 1px black) '+(shield?'sepia(1) hue-rotate(155deg) saturate(5)':type==='heal'?'sepia(1) hue-rotate(65deg) saturate(6)':critical?'sepia(1) saturate(8)':'')
+ const now=performance.now()
+ target.stack=now-target.lastNumber<350?(target.stack+1)%4:0;target.lastNumber=now
+ number.style.left=(50+target.x*50+target.stack*1.3)+'%';number.style.top=(32-target.y*40-target.stack*4)+'%'
+ number.style.filter+=' drop-shadow(0 1px 1px #201008)';number.style.display='flex';number.style.alignItems='center'
+ $('stage').append(number);setTimeout(()=>number.remove(),780)
 }
 function tick(g){
  if($('battle').hidden||!actors.length)return
@@ -256,28 +307,25 @@ function tick(g){
  b.title='스킬 '+(z+1)+' · 마나 '+cost/1000
  })
  }
- for(const [type,i,j,value,slot,critical] of g.events){
+ for(const [type,i,j,value,slot,critical,block,shield] of g.events){
  const a=actors[i],target=actors[j]
  if(type==='cast'){
  a.time=now;a.clip=value+1;a.target=j;a.duration=critical||900
- if(value)burst(a,value,a)
+ if(value){burst(a,value,a);const b=$('f'+i)?.querySelectorAll('.skill')[value-1];b?.animate([{filter:'brightness(3)'},{filter:'brightness(1)'}],500)}
  a.action=value?'Skill'+value:'Attack1'
  if(value||now-(voices[i]||-3000)>4500){cue('Voice',a,a.action);voices[i]=now}
  if(value)$('log').textContent=label(a.id)+' · 스킬 '+value+' → '+label(target.id)
  }else if(type==='weapon'){
  $('f'+i)?.classList.add('proc');setTimeout(()=>$('f'+i)?.classList.remove('proc'),650)
+ }else if(type==='miss'||type==='resist'){floating(target,type)
  }else if(type==='hit'||type==='heal'){
  if(type==='hit'){
  target.flash=now+75
  if(now-lastHit>100){cue('Hit',a,slot?'Skill'+slot:'Attack1');lastHit=now}
  if(!target.clip){target.time=now;target.clip=5;target.duration=320}
  }
- if(slot>0&&slot<=3&&now-(target.effect||-500)>230){burst(a,slot,target);target.effect=now}
- const number=document.createElement('b')
- number.className='amount '+type+(critical?' crit':'')
- number.textContent=(type==='heal'?'+':'−')+value
- number.style.left=(50+target.x*50)+'%';number.style.top=(34-target.y*40)+'%'
- $('stage').append(number);setTimeout(()=>number.remove(),780)
+ if(now-(target.effect||-500)>140){burst(a,slot||0,target,true);target.effect=now}
+ floating(target,type,value,critical,block,shield)
  }else if(type==='dead'){a.time=now;a.clip=6;cue('Voice',a,'Dead1')}
  }
  if(g.win!=null){
