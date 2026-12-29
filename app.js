@@ -24,33 +24,46 @@ async function playCue(code){
  await sound.play().catch(()=>{})
 }
 window.addEventListener('pagehide',()=>{music.pause();voice.pause();socket?.close()})
+let editing=false
 const faces=heroes.map(([id,n,label])=>{
  const b=document.createElement('button')
  b.innerHTML='<img src="portraits/'+n+'.png" alt=""><span>'+label+'</span><em></em>'
- b.onclick=()=>{if(socket)return;const i=deck.indexOf(id);if(i>=0)deck.splice(i,1);else if(deck.length<4){deck.push(id);selectVoice(n)};draw()}
+ b.onclick=()=>{if(socket&&!editing)return;const i=deck.indexOf(id);if(i>=0)deck.splice(i,1);else if(deck.length<4){deck.push(id);selectVoice(n)};draw()}
  $('list').append(b);return b
 })
 function draw(){
  faces.forEach((b,i)=>{const j=deck.indexOf(heroes[i][0]);b.classList.toggle('picked',j>=0);b.setAttribute('aria-pressed',j>=0);b.querySelector('em').textContent=j<0?'':j+1})
- $('join').disabled=!!socket||deck.length!==4||!$('nick').validity.valid
- $('join').textContent=deck.length===4?'로비 입장':'편성 '+deck.length+' / 4'
+ $('join').disabled=!!socket&&!editing||deck.length!==4||!$('nick').validity.valid
+ $('join').textContent=deck.length===4?(editing?'편성 저장':'로비 입장'):'편성 '+deck.length+' / 4'
  $('team').textContent=deck.map(id=>heroes.find(h=>h[0]===id)[2]).join(' · ')
 }
 function send(type,id){if(socket?.readyState===1)socket.send(JSON.stringify({type,id,key}))}
 function row(ids){return ids.map(id=>faces[heroes.findIndex(h=>h[0]===id)].innerHTML.replace(/<em>.*?<\/em>/,'')).map(s=>'<div>'+s+'</div>').join('')}
-function leave(){send('leave');$('battle').hidden=true;$('lobby').hidden=false}
+function leave(){send('leave');key=loaded=null;cancelAnimationFrame(animLoop);bgm('PVPWindowBGM');$('battle').hidden=true;$('lobby').hidden=false}
 $('again').onclick=leave
-$('exit').onclick=()=>socket?.close()
+function returnToPick(reason){
+ const ws=socket
+ editing=false;$('nick').disabled=false;socket=null;key=loaded=me=null;clearInterval(heart);cancelAnimationFrame(animLoop)
+ if(ws){ws.onopen=ws.onclose=ws.onmessage=null;ws.close()}
+ $('pick').hidden=false;$('battle').hidden=$('lobby').hidden=true
+ $('people').replaceChildren();$('invite').replaceChildren();$('result')?.remove()
+ bgm('PVPWindowBGM');say(reason||'영웅 편성');draw()
+}
+$('exit').onclick=()=>send('edit')
+$('change').onclick=()=>send('edit')
+$('disconnect').onclick=()=>returnToPick()
 $('nick').oninput=draw
 $('join').onclick=()=>{
+ if(editing&&socket?.readyState===1){socket.send(JSON.stringify({type:'deck',deck}));return}
  if(socket)return
  const ws=socket=new WebSocket('wss://crest-four-arena.tower-defense-web.workers.dev/lobby')
  say('연결 중');draw()
  ws.onopen=()=>{ws.send(JSON.stringify({name:$('nick').value.trim(),deck}));heart=setInterval(()=>send('ping'),20000)}
- ws.onclose=e=>{clearInterval(heart);bgm("PVPWindowBGM");socket=null;key=loaded=null;$('pick').hidden=false;$('battle').hidden=$('lobby').hidden=true;say(e.reason||'로비 연결 종료');draw()}
+ ws.onclose=e=>{if(socket===ws)returnToPick(e.reason||'로비 연결 종료')}
  ws.onmessage=async e=>{
  const g=JSON.parse(e.data)
  if(g.type==='joined'){me=g.id;$('pick').hidden=true;$('lobby').hidden=false;say('온라인');$('mine').textContent=$('team').textContent;return}
+ if(g.type==='saved'){deck=g.deck;editing=false;$('pick').hidden=true;draw();$('mine').textContent=$('team').textContent;say('편성 저장 완료');return}
  if(g.type==='notice')return say(g.text)
 
  if(g.type==='preload'){
@@ -62,6 +75,11 @@ $('join').onclick=()=>{
  if(g.type==='tick'&&g.key===key){tick(g);return}
  if(g.type!=='list')return
  key=g.key
+ $('exit').disabled=!['idle','finished'].includes(g.status)
+ if(g.status==='editing'){
+ if(!editing){editing=true;cancelAnimationFrame(animLoop);bgm('PVPWindowBGM');$('nick').disabled=true;$('battle').hidden=$('lobby').hidden=true;$('pick').hidden=false;draw();say('온라인 · 영웅 편성');window.scrollTo(0,0)}
+ return
+ }
  if(!['paired','finished'].includes(g.status)){bgm('PVPWindowBGM');$('battle').hidden=true;$('lobby').hidden=false}
  $('people').replaceChildren();$('invite').replaceChildren()
  const btn=(el,t,fn)=>{let b=document.createElement('button');b.textContent=t;b.onclick=fn;el.append(b)}
@@ -74,7 +92,7 @@ $('join').onclick=()=>{
  for(const u of g.users){
  const r=document.createElement('div');r.className='bar person'
  r.textContent=u.name+(u.id===me?' (나)':'')
- const state=document.createElement('span');state.textContent=({idle:'대기 중',paired:'전투 중',finished:'전투 종료',sent:'신청 중',received:'응답 중',loading:'로딩 중'})[u.status]
+ const state=document.createElement('span');state.textContent=({idle:'대기 중',editing:'편성 중',paired:'전투 중',finished:'전투 종료',sent:'신청 중',received:'응답 중',loading:'로딩 중'})[u.status]
  r.append(state)
  if(!key&&u.status==='idle'&&u.id!==me)btn(r,'전투 신청',()=>{say('온라인');send('invite',u.id)})
  $('people').append(r)
@@ -168,7 +186,6 @@ function actionTrack(a,slot,id,parts){
  const tag='Skill'+slot
  // Compound clips are kept separate and use the asset's frame rate.
  const sequence=names=>names.map(n=>m.get(n)).filter(Boolean)
- if(id===130||id===1030)return sequence(['Skill2'])
  if(id===2030)return sequence(['Skill3A','Skill3B','Skill3C'])
  if(id===2110)return sequence(['Skill1-a','Skill1-b'])
  if(id===430)return sequence(parts.map((_,i)=>'Skill2-'+(i+1)))
@@ -178,7 +195,7 @@ function actionTrack(a,slot,id,parts){
  if(id===910)return sequence(['Skill1-1','Skill1-2','Skill1-3'])
  if(!m.has(tag)&&m.has(tag+'-1'))return sequence([...m.keys()].filter(k=>k.startsWith(tag+'-')).sort())
  const matched=[...m.values()].filter(c=>/^(Skill|Attack)[123]_/.test(c.tag)&&!c.tag.includes('-')&&Math.abs(c.len-a.duration)<101)
- if(matched.length===1&&(!m.has(tag)||Math.abs(m.get(tag).len-a.duration)>101)&&!(slot===2&&matched[0]===m.get('Skill1')))return matched
+ if(matched.length===1&&(!m.has(tag)||Math.abs(m.get(tag).len-a.duration)>101))return matched
  return sequence([tag])
 }
 function startScene(ids){
@@ -250,6 +267,7 @@ function cue(kind,a,type){
  if(file)playCue(file)
 }
 function showTeams(g){
+ $('change').hidden=true
  side=g.side;const ids=side?[...g.deck,...deck]:[...deck,...g.deck]
  $('other').textContent=g.enemy;$('my').textContent=$('nick').value
  $('battle').hidden=false;$('lobby').hidden=true;$('again').textContent='로비 복귀'
@@ -363,7 +381,7 @@ function tick(g){
  }else if(type==='dead'){a.time=now;a.clip=6;cue('Voice',a,'Dead1')}
  }
  if(g.win!=null){
- $('panel').style.display='none'
+ $('change').hidden=false;$('panel').style.display='none'
  music.pause();music.dataset.track=''
  if(g.win!==-1){
  const won=g.win===side,track=won?'Victory':'Lose'

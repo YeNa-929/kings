@@ -49,11 +49,13 @@ body:has(#battle:not([hidden])){overflow:hidden;background:black}
 <section id="pick"><h1>출전할 영웅 4명을 선택하세요</h1><p>31명 중 4명 선택 · 전용무기 기본 0성 장착</p>
 <div class="bar" id="controls"><input id="nick" aria-label="닉네임" placeholder="닉네임 (1~12자)" required maxlength="12" pattern="[가-힣A-Za-z0-9_]{1,12}"><span id="team"></span><button id="join" class="gold" disabled>편성 0 / 4</button></div>
 <div id="list"></div></section>
-<section id="lobby" hidden><div class="bar"><h1>온라인 로비</h1><button id="exit">편성으로 돌아가기</button></div><p id="mine"></p><div id="invite"></div><div id="people"></div></section>
+<section id="lobby" hidden><div class="bar"><h1>온라인 로비</h1><button id="exit">편성으로 돌아가기</button><button id="disconnect">접속 종료</button></div><p id="mine"></p><div id="invite"></div><div id="people"></div></section>
 <section id="battle" hidden><div id="stage">
 <canvas id="game" width="1440" height="640"></canvas>
 <div id="score"><div class="total"><i><u></u></i><span></span><strong id="other"></strong></div><b id="clock"></b><div class="total"><i><u></u></i><span></span><strong id="my"></strong></div></div>
-<div id="damage"></div><div id="panel"></div><div id="log"></div><button id="again">로비 복귀</button></div></section><footer>원본 에셋 기반 4대4 웹 전투 · 일부 스킬과 전투 판정은 근사 구현입니다.</footer>
-<script src="app.js?v=7"></script></html>
+<div id="damage"></div><div id="panel"></div><div id="log"></div><button hidden id="change" style="position:absolute;bottom:2%;left:2%;z-index:6">편성 변경</button><button id="again">로비 복귀</button></div></section><footer>원본 에셋 기반 4대4 웹 전투 · 일부 스킬과 전투 판정은 근사 구현입니다.</footer>
+<script src="app.js?v=9"></script></html>
+
+
 
 
