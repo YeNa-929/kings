@@ -4,7 +4,9 @@ let deck=[],socket,me,key,loaded,heart
 const audioFiles=fetch('audio/events.json').then(r=>r.json()).catch(()=>({}))
 const music=new Audio(),voice=new Audio()
 music.loop=true
+const endCue=new Audio()
 function bgm(track){
+ endCue.pause();music.loop=true
  if(music.dataset.track===track&&!music.paused)return
  if(music.dataset.track!==track){music.dataset.track=track;music.src='audio/'+track+'.mp3'}
  music.play().catch(()=>{})
@@ -110,7 +112,7 @@ function initGL(){
  gl.activeTexture(gl.TEXTURE0)
 }
 async function model(name){
- const response=await fetch('models/'+name+'.gz?v=6')
+ const response=await fetch('models/'+name+'.gz?v=7')
  if(!response.ok)throw Error(name+' '+response.status)
  let data=await response.arrayBuffer()
  if(new Uint8Array(data)[0]===31)data=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
@@ -131,11 +133,14 @@ async function model(name){
  buffer(gl.ELEMENT_ARRAY_BUFFER,read(n*4));draws.push({tex,n,vao});gl.bindVertexArray(null)
  }}
  const bones=int()
- for(let k=0;k<9;k++){const count=int();if(!count){clips.push(null);continue}
- const len=float()*1000,values=new Float32Array(read(count*bones*48).slice().buffer)
- clips.push({count,len,values})}
+ const byName=new Map()
+ for(let i=int();i>0;i--){
+ const tag=new TextDecoder().decode(read(int())),count=int(),len=float()*1000,values=new Float32Array(read(count*bones*48).slice().buffer)
+ byName.set(tag.split('_').pop(),{tag,count,len,values})}
+ const get=k=>byName.get(k)
+ clips.push(get('Idle')||get('Astand'),get('Attack1')||get('Attack1-1'),get('Skill1'),get('Skill2'),get('Skill3'),get('Damage'),get('Dead'),get('Victory'),get('Run'))
  if(p!==data.byteLength||!clips[0])throw Error('model '+name)
- return {bones,clips,draws,dispose(){textures.forEach(t=>gl.deleteTexture(t));buffers.forEach(b=>gl.deleteBuffer(b));draws.forEach(d=>gl.deleteVertexArray(d.vao))}}
+ return {bones,byName,clips,draws,dispose(){textures.forEach(t=>gl.deleteTexture(t));buffers.forEach(b=>gl.deleteBuffer(b));draws.forEach(d=>gl.deleteVertexArray(d.vao))}}
 }
 const code=id=>heroes.find(x=>x[0]===id)[1],label=id=>heroes.find(x=>x[0]===id)[2]
 async function preload(ids,k){
@@ -148,14 +153,34 @@ async function preload(ids,k){
  const n=list.pop(),m=await model(n);if(key!==k){m.dispose();return}
  for(let slot=0;slot<=3;slot++){
  const stem=n+slot
- if(slot&&stem!=='Jane3')new Image().src='battle/fx'+stem+'.jpg'
- if(impacts.has(stem))new Image().src='battle/hit'+stem+'.jpg'
+ if(slot&&stem!=='Jane3')new Image().src='battle/fx'+stem+'.jpg?v=7'
+ if(sheets['hit'+stem])new Image().src='battle/hit'+stem+'.jpg?v=7'
  }
  assets.set(n,m);say('영웅 로딩 '+(++done)+' / '+new Set(ids).size)
  }}
  await Promise.all([task(),task(),task()])
 }
 const ranks={"1":30,"2":10,"3":20,"4":30,"5":30,"7":20,"8":10,"9":30,"10":10,"11":20,"12":20,"13":20,"15":30,"16":10,"17":10,"18":30,"20":30,"21":30,"22":10,"23":30,"24":20,"25":30,"27":10,"29":10,"30":10,"31":10,"34":20,"44":30,"63":30,"65":20,"71":30}
+function actionTrack(a,slot,id,parts){
+ const m=a.m?.byName
+ if(!m)return []
+ if(!slot)return [m.get('Attack1-'+(id%100+1))||m.get('Attack1')].filter(Boolean)
+ const tag='Skill'+slot
+ // Compound clips are kept separate and use the asset's frame rate.
+ const sequence=names=>names.map(n=>m.get(n)).filter(Boolean)
+ if(id===130||id===1030)return sequence(['Skill2'])
+ if(id===2030)return sequence(['Skill3A','Skill3B','Skill3C'])
+ if(id===2110)return sequence(['Skill1-a','Skill1-b'])
+ if(id===430)return sequence(parts.map((_,i)=>'Skill2-'+(i+1)))
+ if(id===420)return sequence(['Skill1-1'])
+ if(id===1720)return sequence(['Skill2-1'])
+ if(id===1810)return sequence(['Skill1-3'])
+ if(id===910)return sequence(['Skill1-1','Skill1-2','Skill1-3'])
+ if(!m.has(tag)&&m.has(tag+'-1'))return sequence([...m.keys()].filter(k=>k.startsWith(tag+'-')).sort())
+ const matched=[...m.values()].filter(c=>/^(Skill|Attack)[123]_/.test(c.tag)&&!c.tag.includes('-')&&Math.abs(c.len-a.duration)<101)
+ if(matched.length===1&&(!m.has(tag)||Math.abs(m.get(tag).len-a.duration)>101)&&!(slot===2&&matched[0]===m.get('Skill1')))return matched
+ return sequence([tag])
+}
 function startScene(ids){
  cancelAnimationFrame(animLoop)
  let prev=performance.now()
@@ -187,13 +212,23 @@ function startScene(ids){
  a.bar.style.left=(50+a.x*50)+'%';a.bar.style.top=(26-a.y*40)+'%'
  let elapsed=Math.max(0,now-a.time)
  if(a.clip>0&&a.clip<6&&elapsed>=a.duration)a.clip=0
- const k=run&&clips[8]&&a.clip<2?8:a.clip,clip=clips[k]||(k===4&&clips[3])||clips[1]||clips[0]
- if(a.lastK!==k){if(a.pose)a.from=a.pose.slice();a.lastK=k;a.change=now}
- const phase=k===0||k===8?((now-a.change)%clip.len)/clip.len:Math.min(1,elapsed/(k>=6?clip.len:a.duration))
+ const k=run&&clips[8]&&a.clip<2?8:a.clip
+ let clip=clips[k],pos=elapsed
+ if(k>=1&&k<=4){
+ pos*=a.speed||1
+ clip=null
+ for(const part of a.track||[]){
+ if(pos<part.len){clip=part;break}
+ pos-=part.len
+ }
+ }
+ if(!clip)clip=clips[0]
+ if(a.lastK!==clip){a.lastK=clip;a.change=now}
+ const phase=clip===clips[0]||k===8?((now-a.change)%clip.len)/clip.len:Math.min(1,pos/clip.len)
  const f=phase*(clip.count-1),size=bones*12,idx=Math.floor(f)*size,end=Math.min(idx+size,clip.values.length-size)
  const pose=a.pose??=new Float32Array(size),mix=f%1
  for(let h=0;h<size;h++)pose[h]=clip.values[idx+h]*(1-mix)+clip.values[end+h]*mix
- if(a.from){const weight=Math.min(1,(now-a.change)/88);for(let h=0;h<size;h++)pose[h]+= (a.from[h]-pose[h])*(1-weight);if(weight===1)a.from=null}
+
  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,boneTex)
  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,3,bones,0,gl.RGBA,gl.FLOAT,pose)
  gl.activeTexture(gl.TEXTURE0)
@@ -219,12 +254,13 @@ function showTeams(g){
  $('other').textContent=g.enemy;$('my').textContent=$('nick').value
  $('battle').hidden=false;$('lobby').hidden=true;$('again').textContent='로비 복귀'
  $('log').textContent='';$('clock').textContent='1:30'
+ $('result')?.remove();$('panel').hidden=false;$('panel').style.display=''
  $('panel').replaceChildren();$('damage').textContent='DPS'
  startScene(ids)
  for(let j=side*4;j<side*4+4;j++){
  const id=ids[j],item=document.createElement('div');item.className='fighter';item.id='f'+j
  const row=document.createElement('div');row.textContent=label(id);const d=document.createElement('span');d.id='d'+j;row.append(d);$('damage').append(row)
- item.innerHTML='<img src="battle/p'+id+'.png" alt=""><button class="auto" aria-label="'+label(id)+' 자동 스킬"></button><div class="vitals"><u></u><u></u></div>'
+ item.innerHTML='<img src="battle/p'+id+'.png" alt=""><button class="auto on" aria-label="'+label(id)+' 자동 스킬"></button><div class="vitals"><u></u><u></u></div>'
  const auto=item.querySelector('button')
  const command=data=>{if(socket?.readyState===1)socket.send(JSON.stringify({...data,unit:j%4,key}))}
  auto.onclick=()=>command({type:'auto',on:!auto.classList.contains('on')})
@@ -236,27 +272,25 @@ function showTeams(g){
  $('panel').append(item)
  }
 }
-const impacts=new Set(["Annette0","Annette1","Annette2","Annette3","Arch0","Arch1","Arch3","Baudouin0","Baudouin1","Baudouin2","Baudouin3","Clause2","Cleo0","Cleo1","Cleo2","Demia0","Demia1","Demia3","Dimael1","Dimael2","Ell0","Ell1","Ell2","Ell3","Epis0","Epis1","Epis2","Epis3","Frey0","Frey1","Frey2","Frey3","Gau0","Gau2","Jane1","Jane2","Jane3","Kaulah0","Kaulah1","Kaulah2","Kaulah3","Kirze2","Kirze3","Lakrak0","Lakrak1","Lakrak2","Lakrak3","Leo0","Leo1","Leo2","Leo3","Lorraine0","Lorraine1","Lorraine2","Lorraine3","Luna1","Luna2","Luna3","Maria0","Maria1","Maria2","Maria3","Mirianne0","Mirianne1","Mirianne3","Miruru1","Miruru2","Miruru3","Morrah0","Morrah1","Morrah2","Morrah3","Naila1","Naila2","Naila3","Priscilla3","Reina0","Reina1","Reina3","Rephy0","Rephy1","Rephy2","Rephy3","Rodina1","Rodina2","Rodina3","Roi1","Roi2","Roi3","Selene0","Selene1","Selene2","Sonia1","Sonia2"])
+const sheets={"fxAnnette1":8,"fxAnnette2":8,"fxAnnette3":8,"fxArch1":8,"fxArch2":8,"fxArch3":8,"fxBaudouin1":8,"fxBaudouin2":8,"fxBaudouin3":8,"fxClause1":8,"fxClause2":8,"fxClause3":8,"fxCleo1":8,"fxCleo2":4,"fxCleo3":8,"fxDemia1":4,"fxDemia2":8,"fxDemia3":4,"fxDimael1":8,"fxDimael2":8,"fxDimael3":8,"fxEll1":8,"fxEll2":8,"fxEll3":8,"fxEpis1":8,"fxEpis2":8,"fxEpis3":4,"fxFrey1":4,"fxFrey2":8,"fxFrey3":8,"fxGau1":8,"fxGau2":4,"fxGau3":4,"fxJane1":8,"fxJane2":4,"fxKasel1":8,"fxKasel2":8,"fxKasel3":8,"fxKaulah1":4,"fxKaulah2":8,"fxKaulah3":8,"fxKirze1":8,"fxKirze2":8,"fxKirze3":4,"fxLakrak1":8,"fxLakrak2":8,"fxLakrak3":8,"fxLeo1":8,"fxLeo2":8,"fxLeo3":4,"fxLorraine1":8,"fxLorraine2":8,"fxLorraine3":4,"fxLuna1":8,"fxLuna2":8,"fxLuna3":8,"fxMaria1":8,"fxMaria2":8,"fxMaria3":4,"fxMirianne1":4,"fxMirianne2":8,"fxMirianne3":8,"fxMiruru1":8,"fxMiruru2":4,"fxMiruru3":4,"fxMorrah1":8,"fxMorrah2":8,"fxMorrah3":8,"fxNaila1":8,"fxNaila2":8,"fxNaila3":8,"fxPriscilla1":4,"fxPriscilla2":8,"fxPriscilla3":8,"fxReina1":8,"fxReina2":4,"fxReina3":4,"fxRephy1":4,"fxRephy2":4,"fxRephy3":8,"fxRodina1":8,"fxRodina2":8,"fxRodina3":8,"fxRoi1":8,"fxRoi2":8,"fxRoi3":8,"fxSelene1":8,"fxSelene2":8,"fxSelene3":8,"fxSonia1":8,"fxSonia2":8,"fxSonia3":8,"hitAnnette0":6,"hitAnnette1":4,"hitAnnette2":6,"hitAnnette3":6,"hitArch0":4,"hitArch1":6,"hitArch3":6,"hitBaudouin0":6,"hitBaudouin1":6,"hitBaudouin2":6,"hitBaudouin3":6,"hitClause2":6,"hitCleo0":6,"hitCleo1":6,"hitCleo2":6,"hitDemia0":6,"hitDemia1":6,"hitDemia3":6,"hitDimael1":6,"hitDimael2":6,"hitEll0":6,"hitEll1":4,"hitEll2":6,"hitEll3":6,"hitEpis0":6,"hitEpis1":6,"hitEpis2":6,"hitEpis3":4,"hitFrey0":6,"hitFrey1":6,"hitFrey2":6,"hitFrey3":6,"hitGau0":6,"hitGau2":4,"hitJane1":6,"hitJane2":4,"hitJane3":4,"hitKaulah0":6,"hitKaulah1":6,"hitKaulah2":6,"hitKaulah3":4,"hitKirze2":6,"hitKirze3":6,"hitLakrak0":6,"hitLakrak1":6,"hitLakrak2":6,"hitLakrak3":6,"hitLeo0":6,"hitLeo1":6,"hitLeo2":4,"hitLeo3":6,"hitLorraine0":6,"hitLorraine1":6,"hitLorraine2":4,"hitLorraine3":4,"hitLuna1":4,"hitLuna2":6,"hitLuna3":4,"hitMaria0":6,"hitMaria1":4,"hitMaria2":6,"hitMaria3":4,"hitMirianne0":6,"hitMirianne1":6,"hitMirianne3":6,"hitMiruru1":6,"hitMiruru2":6,"hitMiruru3":6,"hitMorrah0":6,"hitMorrah1":4,"hitMorrah2":6,"hitMorrah3":6,"hitNaila1":6,"hitNaila2":6,"hitNaila3":6,"hitPriscilla3":6,"hitReina0":4,"hitReina1":6,"hitReina3":6,"hitRephy0":6,"hitRephy1":6,"hitRephy2":6,"hitRephy3":6,"hitRodina1":6,"hitRodina2":4,"hitRodina3":6,"hitRoi1":6,"hitRoi2":6,"hitRoi3":6,"hitSelene0":6,"hitSelene1":6,"hitSelene2":6,"hitSonia1":6,"hitSonia2":6}
 function burst(a,slot,target,hit=false){
- const name=code(a.id)+slot,impact=hit&&impacts.has(name)
- if(!slot&&!impact)return
- const sheet=impact||(!hit&&name!=='Jane3'),el=document.createElement('div')
- const url=sheet?(impact?'hit':'fx')+name+'.jpg':'f'+a.id+'_'+slot+'.png'
- el.className='burst';el.style.backgroundImage='url(battle/'+url+')'
- el.style.backgroundSize=sheet?'400% 400%':'100% 100%'
+ const name=(hit?'hit':'fx')+code(a.id)+slot,grid=sheets[name]
+ if(!grid)return
+ const el=document.createElement('div')
+ el.className='burst';el.style.backgroundImage='url(battle/'+name+'.jpg?v=7)'
+ el.style.backgroundSize=grid*100+'% '+grid*100+'%'
  el.style.width=(!slot?12:hit?18:27)+'%'
  el.style.maskImage='radial-gradient(ellipse,#000 46%,transparent 72%)'
  el.style.aspectRatio='1';el.style.animation='none'
  $('stage').append(el)
- const begin=performance.now(),duration=hit?620:Math.min(1360,a.duration||1000)
+ const begin=hit?performance.now():a.time,duration=grid===4?1360:grid*grid*1000/30
  function frame(now){
  const p=Math.max(0,(now-begin)/duration)
  if(p>=1||!el.isConnected||$('battle').hidden){el.remove();return}
- const f=Math.floor(p*16)
- if(sheet)el.style.backgroundPosition=(f%4*100/3)+'% '+(Math.floor(f/4)*100/3)+'%'
+ const f=Math.floor(p*grid*grid)
+ el.style.backgroundPosition=(f%grid*100/(grid-1))+'% '+(Math.floor(f/grid)*100/(grid-1))+'%'
  el.style.left=(50+target.x*50)+'%';el.style.top=(35-target.y*40)+'%'
- el.style.transform='translate(-50%,-50%) scaleX('+a.dir+') scale('+(.78+.32*p)+')'
- el.style.opacity=Math.min(1,p*9,(1-p)*4)*(hit?.87:.78)
+ el.style.transform='translate(-50%,-50%) scaleX('+a.dir+')'
  requestAnimationFrame(frame)
  }
  requestAnimationFrame(frame)
@@ -310,7 +344,7 @@ function tick(g){
  for(const [type,i,j,value,slot,critical,block,shield] of g.events){
  const a=actors[i],target=actors[j]
  if(type==='cast'){
- a.time=now;a.clip=value+1;a.target=j;a.duration=critical||900
+ a.time=now;a.clip=value+1;a.target=j;a.duration=critical||900;a.speed=Number(block)||1;a.track=actionTrack(a,value,slot,Array.isArray(shield)?shield:[])
  if(value){burst(a,value,a);const b=$('f'+i)?.querySelectorAll('.skill')[value-1];b?.animate([{filter:'brightness(3)'},{filter:'brightness(1)'}],500)}
  a.action=value?'Skill'+value:'Attack1'
  if(value||now-(voices[i]||-3000)>4500){cue('Voice',a,a.action);voices[i]=now}
@@ -324,11 +358,21 @@ function tick(g){
  if(now-lastHit>100){cue('Hit',a,slot?'Skill'+slot:'Attack1');lastHit=now}
  if(!target.clip){target.time=now;target.clip=5;target.duration=320}
  }
- if(now-(target.effect||-500)>140){burst(a,slot||0,target,true);target.effect=now}
+ if(target.effect!==now||target.source!==i){burst(a,slot||0,target,true);target.effect=now;target.source=i}
  floating(target,type,value,critical,block,shield)
  }else if(type==='dead'){a.time=now;a.clip=6;cue('Voice',a,'Dead1')}
  }
  if(g.win!=null){
+ $('panel').style.display='none'
+ music.pause();music.dataset.track=''
+ if(g.win!==-1){
+ const won=g.win===side,track=won?'Victory':'Lose'
+ music.loop=false;music.src='audio/'+track+'BGM.wav';music.play().catch(()=>{})
+ endCue.src='audio/'+track+'.wav';endCue.play().catch(()=>{})
+ const badge=new Image();badge.id='result';badge.alt=won?'승리':'패배';badge.src='battle/'+(won?'win':'Lose')+'.png'
+ badge.style.cssText='position:absolute;left:50%;top:53%;width:24%;transform:translate(-50%,-50%);z-index:5;pointer-events:none'
+ $('stage').append(badge)
+ }
  $('log').textContent='전투 종료 · '+$('clock').textContent
  say($('clock').textContent)
  const victor=actors.find((a,i)=>g.units[i].hp&&i>>2===g.win)
