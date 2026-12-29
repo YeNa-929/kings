@@ -152,26 +152,40 @@ async function preload(ids,k){
 }
 function startScene(ids){
  cancelAnimationFrame(animLoop)
+ let prev=performance.now()
+ document.querySelectorAll('.hp,.amount,.burst').forEach(el=>el.remove())
  actors=ids.map((id,i)=>{const own=(i>>2)===side,dir=own?1:-1
- return {id,m:assets.get(code(id)),dir,x:-dir*(i%4<2?.34:.71),y:i%2?-.69:.02,clip:0,time:0,flash:0}})
+ const melee=[1,4,5,9,15,18,20,21,23,25,44,63,71].includes(id)
+ const bar=document.createElement('div');bar.className='hp'+(own?'':' foe');bar.innerHTML='<u></u>';$('stage').append(bar)
+ return {id,m:assets.get(code(id)),dir,bar,melee,x:-dir*(1.02+.065*(i%4)),lane:.045-(i%4)*.175,y:.045-(i%4)*.175,clip:0,time:0,flash:0}})
  if(!gl||!program)return
  gl.viewport(0,0,scene.width,scene.height)
  const at=gl.getUniformLocation(program,'at'),flash=gl.getUniformLocation(program,'flash')
  function frame(now){
  if($('battle').hidden)return
+ const dt=Math.min(60,now-prev);prev=now
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
  for(const a of actors){
  if(!a.m)continue
  const {clips,bones,draws}=a.m
- let clip=clips[a.clip]||clips[1]||clips[0],elapsed=now-a.time
- if(a.clip&&a.clip!==6&&a.clip!==7&&elapsed>clip.len){a.clip=0;clip=clips[0]}
- const phase=a.clip===0?(now%clip.len)/clip.len:Math.min(1,elapsed/clip.len)
- const idx=Math.max(0,Math.floor(phase*(clip.count-1)))*bones*12
+ const t=actors[a.target],enemy=t&&t.dir!==a.dir&&t.clip!==6
+ let x=-a.dir*(a.melee?.15:.55+Math.round((.045-a.lane)/.175)%2*.17)
+ if(enemy&&a.melee)x=t.x-a.dir*.27
+ const dy=(enemy&&a.melee&&!t.melee?t.lane*.74+a.lane*.26:a.lane)-a.y,dx=x-a.x,run=a.clip<6&&Math.hypot(dx,dy)>.018
+ if(run)a.y+=Math.sign(dy)*Math.min(Math.abs(dy),dt*.0012)
+ if(run)a.x+=Math.sign(dx)*Math.min(Math.abs(dx),dt*.00094)
+ a.bar.style.left=(50+a.x*50)+'%';a.bar.style.top=(20-a.y*40)+'%'
+ let elapsed=Math.max(0,now-a.time)
+ if(a.clip>0&&a.clip<6&&elapsed>=a.duration)a.clip=0
+ const k=run&&clips[8]?8:a.clip,clip=clips[k]||(k===4&&clips[3])||clips[1]||clips[0]
+ const phase=k===0||k===8?(now%clip.len)/clip.len:Math.min(1,elapsed/(k>=6?clip.len:a.duration))
+ const f=phase*(clip.count-1),size=bones*12,idx=Math.floor(f)*size,end=Math.min(idx+size,clip.values.length-size)
+ const pose=a.pose??=new Float32Array(size),mix=f%1
+ for(let h=0;h<size;h++)pose[h]=clip.values[idx+h]*(1-mix)+clip.values[end+h]*mix
  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,boneTex)
- gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,3,bones,0,gl.RGBA,gl.FLOAT,clip.values.subarray(idx,idx+bones*12))
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,3,bones,0,gl.RGBA,gl.FLOAT,pose)
  gl.activeTexture(gl.TEXTURE0)
- const t=actors[a.target],move=t&&a.clip>=1&&a.clip<=4&&a.melee?Math.min(1,phase*5,(1-phase)*4):0
- gl.uniform4f(at,a.x+((t?.x||0)-a.x-a.dir*.24)*move,a.y+((t?.y||0)-a.y)*move,a.dir*.94,-.341)
+ gl.uniform4f(at,a.x,a.y,a.dir*.94,-.341)
  gl.uniform1f(flash,Math.max(0,(a.flash-now)/200))
  for(const d of draws){gl.bindVertexArray(d.vao);gl.bindTexture(gl.TEXTURE_2D,d.tex);gl.drawElements(gl.TRIANGLES,d.n,gl.UNSIGNED_INT,0)}
  }
@@ -192,59 +206,77 @@ function showTeams(g){
  side=g.side;const ids=side?[...g.deck,...deck]:[...deck,...g.deck]
  $('other').textContent=g.enemy;$('my').textContent=$('nick').value
  $('battle').hidden=false;$('lobby').hidden=true;$('again').textContent='로비 복귀'
- $('log').textContent='자동 공격 · 마나가 차면 스킬을 눌러 사용'
- $('clock').textContent='120'
+ $('log').textContent='';$('clock').textContent='1:30'
+ $('panel').replaceChildren();$('damage').textContent='DPS'
  startScene(ids)
- for(let j=0;j<8;j++){
- const mine=(j>>2)===side,el=$(mine?'skills':'enemy')
- if(j%4===0)el.replaceChildren()
- const item=document.createElement('div');item.className='fighter';item.id='f'+j
- item.innerHTML='<section><img src="portraits/'+code(ids[j])+'.png" alt=""><div><strong>'+label(ids[j])+'</strong><small></small><i><u></u></i><i class="mana"><u></u></i></div></section>'
- if(mine)for(let slot=1;slot<=3;slot++){
- const button=document.createElement('button');button.disabled=true;button.textContent='S'+slot
- button.onclick=()=>{if(socket?.readyState===1)socket.send(JSON.stringify({type:'skill',unit:j%4,slot,key}))}
- item.append(button)}
- el.append(item)
+ for(let j=side*4;j<side*4+4;j++){
+ const id=ids[j],item=document.createElement('div');item.className='fighter';item.id='f'+j
+ const row=document.createElement('div');row.textContent=label(id);const d=document.createElement('span');d.id='d'+j;row.append(d);$('damage').append(row)
+ item.innerHTML='<img src="battle/p'+id+'.png" alt=""><button class="auto" aria-label="'+label(id)+' 자동 스킬"></button><div class="vitals"><u></u><u></u></div>'
+ const auto=item.querySelector('button')
+ const command=data=>{if(socket?.readyState===1)socket.send(JSON.stringify({...data,unit:j%4,key}))}
+ auto.onclick=()=>command({type:'auto',on:!auto.classList.contains('on')})
+ for(let slot=1;slot<=3;slot++){
+ const button=document.createElement('button');button.className='skill';button.disabled=true
+ button.style.backgroundImage='url(battle/s'+id+'_'+slot+'.png)'
+ button.onclick=()=>command({type:'skill',slot});item.append(button)
  }
- window.scrollTo(0,0)
+ $('panel').append(item)
+ }
+}
+function burst(a,slot,target){
+ const im=new Image();im.className='burst';im.src='battle/f'+a.id+'_'+slot+'.png'
+ im.style.left=(50+target.x*50)+'%';im.style.top=(35-target.y*40)+'%'
+ $('stage').append(im);setTimeout(()=>im.remove(),700)
 }
 function tick(g){
  if($('battle').hidden||!actors.length)return
- const now=performance.now()
- $('clock').textContent=g.win==null?Math.ceil((120000-g.t)/1000)+'초':g.win===-1?'무승부':g.win===side?'승리':'패배'
+ const now=performance.now(),sec=Math.max(0,Math.ceil((90000-g.t)/1000))
+ $('clock').textContent=g.win==null?Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'):g.win===-1?'무승부':g.win===side?'승리':'패배'
+ document.querySelectorAll('.total').forEach((el,k)=>{
+ const group=g.units.filter((u,j)=>((j>>2)===side)===!!k)
+ const sum=p=>group.reduce((v,u)=>v+u[p],0),hp=sum('hp'),pct=100*hp/sum('max')
+ el.querySelector('span').textContent=hp.toLocaleString()+' / '+sum('max').toLocaleString()+'  ('+Math.ceil(pct)+'%)'
+ el.querySelector('u').style.clipPath='inset(0 '+(100-pct)+'% 0 0)'
+ })
  for(let j=0;j<8;j++){
- const u=g.units[j],el=$('f'+j)
+ const u=g.units[j],el=$('f'+j),bar=actors[j].bar
+ bar.hidden=!u.hp;bar.firstChild.style.width=(100*u.hp/u.max)+'%'
+ if(!el)continue
+ $('d'+j).textContent=(u.dps||0).toLocaleString()
+ const auto=el.querySelector('.auto');auto.classList.toggle('on',!!u.auto);auto.setAttribute('aria-pressed',!!u.auto);auto.disabled=!u.hp||g.win!=null
  el.classList.toggle('out',u.hp<=0)
- el.querySelector('small').textContent=u.hp+(u.shield?' +'+u.shield:'')
  el.querySelector('u').style.width=(100*u.hp/u.max)+'%'
- el.querySelector('.mana u').style.width=(u.mp/60)+'%'
- el.querySelectorAll('button').forEach((b,z)=>{
+ el.querySelector('u+u').style.width=(u.mp/60)+'%'
+ el.querySelectorAll('.skill').forEach((b,z)=>{
  const [cost,cd]=u.skills[z]
  b.disabled=g.win!=null||!u.hp||u.mp<cost||cd>0
  b.classList.toggle('queued',u.queued===z+1)
- b.textContent=cd>0?Math.ceil(cd/1000)+'s':u.queued===z+1?'예약':'S'+(z+1)
+ b.textContent=cd>0?Math.ceil(cd/1000):u.queued===z+1?'예약':''
  b.title='스킬 '+(z+1)+' · 마나 '+cost/1000
  })
  }
  for(const [type,i,j,value,slot,critical] of g.events){
  const a=actors[i],target=actors[j]
  if(type==='cast'){
- a.time=now;a.clip=value+1;a.target=j;a.melee=[1,4,5,9,15,18,20,21,23,25,44,63,71].includes(a.id)
+ a.time=now;a.clip=value+1;a.target=j;a.duration=critical||900
+ if(value)burst(a,value,a)
  a.action=value?'Skill'+value:'Attack1'
  if(value||now-(voices[i]||-3000)>4500){cue('Voice',a,a.action);voices[i]=now}
  if(value)$('log').textContent=label(a.id)+' · 스킬 '+value+' → '+label(target.id)
  }else if(type==='weapon'){
- $('f'+i).classList.add('proc');setTimeout(()=>$('f'+i)?.classList.remove('proc'),650)
+ $('f'+i)?.classList.add('proc');setTimeout(()=>$('f'+i)?.classList.remove('proc'),650)
  }else if(type==='hit'||type==='heal'){
  if(type==='hit'){
  target.flash=now+75
  if(now-lastHit>100){cue('Hit',a,slot?'Skill'+slot:'Attack1');lastHit=now}
- if(!target.clip||now-target.time>1400){target.time=now;target.clip=5}
+ if(!target.clip){target.time=now;target.clip=5;target.duration=320}
  }
+ if(slot>0&&slot<=3&&now-(target.effect||-500)>230){burst(a,slot,target);target.effect=now}
  const number=document.createElement('b')
  number.className='amount '+type+(critical?' crit':'')
  number.textContent=(type==='heal'?'+':'−')+value
- number.style.left=(50+target.x*50)+'%';number.style.top=(40-target.y*42)+'%'
+ number.style.left=(50+target.x*50)+'%';number.style.top=(34-target.y*40)+'%'
  $('stage').append(number);setTimeout(()=>number.remove(),780)
  }else if(type==='dead'){a.time=now;a.clip=6;cue('Voice',a,'Dead1')}
  }
@@ -258,4 +290,3 @@ function tick(g){
 }
 
 draw()
-
