@@ -159,6 +159,8 @@ async function fight(id){
 }
 
 function createBattle(data,first,second,seed,boost=true){
+ // Scale final damage, direct healing and shields together. Life steal uses damage already dealt.
+ const arenaScale=boost?0.20:1
  // Use the same random sequence for browser combat and server replay.
  function roll(){
  seed=(Math.imul(seed,1664525)+1013904223)>>>0
@@ -234,7 +236,8 @@ class Battle{
  this.t=0;this.q=[];this.fx=[];this.winner=null
  this.units=teams.flat().map((h,i)=>{
  const src=heroes.get(h.id),s=src.stats
- const a={...h,i,side:i>>2,hp:s[5],max:s[5],atk:s[1],def:[s[7],s[9]],mp:0,auto:true,cd:{},busy:0,next:0,shield:0,shieldEnd:0,mods:[],timers:new Map(),casts:[],combo:0,rank:src.creature[18],magic:src.creature[12]?.includes(2)}
+ const base=h.weapon.base,mag=src.creature[12]?.includes(2)
+ const a={...h,i,side:i>>2,hp:s[5]+base[2],max:s[5]+base[2],atk:s[mag?3:1]+base[+mag],def:[s[7]+base[3],s[9]+base[4]],status:src.status,reach:h.byId.get(h.skills[0]).trigger[39],mp:0,auto:true,cd:{},busy:0,next:0,shield:0,shieldEnd:0,mods:[],timers:new Map(),until:new Map(),casts:[],combo:0,rank:src.creature[18],magic:src.creature[12]?.includes(2)}
  for(const m of h.modifiers){if(m.type===31)a.hp=a.max=Math.round(a.hp*(1+m.value/1000));else a.mods.push({type:m.type,v:m.value,end:m.duration||Infinity})}
  // Apply the arena bonus after equipment without changing the source stats.
  if(boost){
@@ -247,40 +250,70 @@ class Battle{
  for(const s of h.events.get(3)||[])a.timers.set(s.trigger[0],num(s.trigger[11]?.[0])||1000)
  return a})
  for(const a of this.units){
- if(a.id===29)this.mod(a,106,140,0,a)
- if(a.id===20)for(const u of this.allies(a))this.mod(u,39,25,0,a)
- if(a.id===30)this.mod(a,36,a.def[1]*.1,0,a)
+ for(const op of a.pending){
+ const v=op[11][0]
+ if(op[2]===188)this.mod(a,106,num(v),op[13],a)
+ if(op[2]===39)for(const u of this.allies(a))this.mod(u,39,num(v),op[13],a)
+ if(op[2]===36)this.mod(a,36,this.value(a,a,v),op[13],a)
+ }
  this.proc(a,1,null,null)
  }
  }
- mod(u,type,v,ms,a,src=0,max=1){
- const matching=u.mods.filter(m=>m.type===type&&m.a===a.i&&m.src===src)
+ mod(u,type,v,ms,a,src=0,max=1,name){
+ const matching=u.mods.filter(m=>m.type===type&&m.a===a.i&&(m.src===src||name?.startsWith("Unique")&&name===m.name))
  if(matching.length>=Math.max(1,max))u.mods.splice(u.mods.indexOf(matching[0]),1)
- u.mods.push({type,v,end:ms?this.t+ms:Infinity,a:a.i,src})
+ const end=ms?this.t+ms:Infinity
+ u.mods.push({type,v,end,a:a.i,src,name})
+ if(name&&u===a&&a.events.has(25))this.proc(a,25,u,name)
  }
  stat(u,...k){return u.mods.reduce((s,m)=>s+(k.includes(m.type)?m.v:0),0)}
  has(u,...k){return u.mods.some(m=>k.includes(m.type))}
  allies(a){return this.units.filter(u=>u.hp>0&&a.side===u.side)}
+ count(u,name){
+ return u?.mods.filter(m=>m.name===name&&m.end>this.t).length||0
+ }
+ defense(a,mag){
+ return Math.max(0,(a.def[+mag]+this.stat(a,34,mag?36:35))*(1+this.stat(a,39,mag?41:40)/1000))
+ }
+ power(a){
+ return Math.max(1,(a.atk+this.stat(a,42,a.magic?44:43))*(1+this.stat(a,45,a.magic?47:46)/1000))
+ }
+ value(a,u,x){
+ const v=num(x)
+ if(typeof x!=='string'||!x.startsWith('$'))return v
+ const factor=v/1000
+ if(x.startsWith('$ByPhysicalDefense('))return this.defense(a,false)*factor
+ if(x.startsWith('$ByMagicalDefense('))return this.defense(a,true)*factor
+ if(x.startsWith('$ByPhysicalAttack('))return this.power(a)*factor
+ if(x.startsWith('$ByPiercePower('))return this.stat(a,57)*factor
+ if(x.startsWith('$ByOverPhysicalBlockChance('))return Math.max(0,this.stat(a,50,51)-1000)*factor
+ if(x.startsWith('$ByOverMagicalBlockChance('))return Math.max(0,this.stat(a,50,52)-1000)*factor
+ if(x.startsWith('$ByMaxHp('))return (u.baseMax||u.max)*factor
+ if(x.startsWith('$ByCurrentHp('))return (u.baseMax||u.max)*u.hp/u.max*factor
+ return v
+ }
  targets(a,s,last){
  const r=s.trigger,k=r[35]
- if(k===40)return this.allies(a).filter(x=>x.hp).sort((x,y)=>(y.damage||0)-(x.damage||0)).slice(0,r[36])
+ if(k===40||k===42)return this.allies(a).filter(x=>k===40||x!==a).sort((x,y)=>(y.damage||0)-(x.damage||0)).slice(0,r[36])
  if(k===0)return [a]
  if([1,2,3,4].includes(k)&&last?.hp)return [last]
- let friend=[5,7,8,10,11,13,14,16,17,19,20,22,23,25,26,28,30,31,33,34].includes(k)
+ let friend=[5,7,8,10,11,13,14,16,17,19,20,22,23,25,26,28,29,31,32,34].includes(k)
  let us=this.units.filter(x=>x.hp>0&&(friend?a.side===x.side:a.side!==x.side&&!this.has(x,155)))
  if([7,10,13,16].includes(k))us=us.filter(x=>x!==a)
- if([8,9,10].includes(k))us.sort((x,y)=>x.hp/x.max-y.hp/y.max)
+ if(k===33)us.sort((x,y)=>this.defense(x,true)-this.defense(y,true))
+ else if([8,9,10].includes(k))us.sort((x,y)=>x.hp/x.max-y.hp/y.max)
  else if([11,12,13].includes(k)){for(let i=us.length-1;i>0;i--){let j=Math.floor(roll()*(i+1));[us[i],us[j]]=[us[j],us[i]]}}
  else if(k>=14&&k<=16)us.sort((x,y)=>x.rank-y.rank)
  else if(k>=17&&k<=22)us.sort((x,y)=>y.atk-x.atk)
  else us.sort((x,y)=>y.rank-x.rank||x.i-y.i)
  return us.slice(0,r[36]||4)
  }
- proc(a,event,target,source){
+ proc(a,event,target,source,dealt=0){
  if(!a?.hp)return
  for(const s of a.events.get(event)||[]){
  const r=s.trigger,id=r[0]
  if(!a.active.has(id)||event===1&&id===a.weapon.effect||a.cd[id]>this.t)continue
+ if(event===25&&r[11]?.[1]!==source)continue
  if(event===3){
  if((a.timers.get(id)||0)>this.t)continue
  a.timers.set(id,this.t+(num(r[11]?.[1])||1000))
@@ -289,36 +322,82 @@ class Battle{
  if(event===2)a.nextProc=this.t+Math.max(1000,r[19]||0)
  const mask=r[11]?.[0]
  if([4,6,7].includes(event)&&mask&&/^\d+(;\d+)*$/.test(mask)&&!mask.split(';').includes(String(source)))continue
+ if(id===6547&&!this.count(target,'MirianneTarget'))continue
  if(roll()*1000>=r[12])continue
- a.cd[id]=this.t+Math.max(100,r[19])
+ a.cd[id]=this.t+r[19]
  if(id===a.weapon.effect)this.fx.push(['weapon',a.i])
- this.enqueue(a,s,target,this.t,1,0)
+ this.enqueue(a,s,target,this.t,1,0,1,null,dealt)
  }
  }
- enqueue(a,s,last,time,depth,slot,speed=1,selected){
+ // Evaluate against the pre-hit state once per target and action mark.
+ // A stack consumed by one action must still be visible to its sibling actions.
+ eligible(e){
+ const {op,a,u,s,context:c}=e,kind=op[19],args=op[20]||[],id=s.trigger[0]
+ if(!kind||e.periodic)return true
+ const [name,limit,cmp]=args
+ let subject=op[3]===0&&c.target?c.target:u
+ if(name==='UniqueClause1'||name==='AnnetteCharge'||name==='AnnettePower'||name==='FreyFallen_4SkillStack')subject=a
+ const key=subject.i+'/'+name
+ if(!c.counts.has(key)){
+ const n=id===6540?this.units.filter(x=>x.hp&&x.side!==a.side).reduce((v,x)=>v+this.count(x,name),0):this.count(subject,name)
+ c.counts.set(key,n)
+ }
+ const count=c.counts.get(key)
+ if(!c.hp.has(u.i))c.hp.set(u.i,u.hp*1000/u.max)
+ const hp=c.hp.get(u.i)
+ let ok=false
+ switch(kind){
+ case 1:ok=true;break
+ case 3:ok=roll()*1000<num(name);break
+ case 4:ok=hp>=num(name);break
+ case 5:ok=hp>=num(name);break
+ case 7:ok=hp<num(name);break
+ case 8:ok=hp<num(name);break
+ case 10:ok=count>0;break
+ case 11:ok=!count;break
+ case 15:ok=this.stat(a,50,name==='PhysicalBlockChance'?51:52)>=num(cmp);break
+ case 16:ok=cmp==='Equal'?count===+limit:count>=+limit;break
+ case 17:ok=a.active.has(+name);break
+ case 19:ok=name==='Hero';break
+ case 21:ok=false;break // No bosses in a hero-versus-hero match.
+ case 28:ok=this.allies(a).some(x=>x.id===+name);break
+ }
+ return op[21]?!ok:ok
+ }
+ enqueue(a,s,last,time,depth,slot,speed=1,selected,dealt=0){
  if(!s||depth>6||this.q.length>650)return
  const r=s.trigger,ts=selected||this.targets(a,s,last)
  const marks=r[27]?.length?r[27]:['0']
  for(const z of marks){
  const ids=z.match(/\[([^\]]+)\]/)?.[1]?.split(':').map(Number)
  const when=time+Math.max(0,parseInt(z)||0)/speed
+ const context={dealt,target:ts[0],counts:new Map(),hp:new Map()}
  let prev=ts
  for(const op of s.actions){
- if(ids&&!ids.includes(op[1])||op[30]?.includes(7)||op[18]&&!a.active.has(op[18]))continue
- if(op[19]===17||op[19]===19&&!a.stacks)continue
- if(op[19]===4&&roll()*1000>num(op[20]?.[0]))continue
+ if(ids&&!ids.includes(op[1])||op[30]?.includes(7)&&!(op.enabledUntil>when)||op[18]&&!a.active.has(op[18]))continue
+
  let group=op[3]===0?[a]:op[3]===3?prev:ts
- if([12,14,16,22,23,143,144,150].includes(op[2])&&group[0]?.side===a.side){
- const enemies=this.units.filter(x=>x.side!==a.side&&x.hp>0).sort((x,y)=>y.rank-x.rank)
- group=op[7]>=4000||op[8]>=3000?enemies:enemies.slice(0,1)
+ const harm=[12,14,16,22,23,143,144,150].includes(op[2])
+ const support=[2,4,5,6,165].includes(op[2])
+ if(op[3]!==3&&(harm||support||op[3]===1&&op[7])){
+ const center=op[3]===0?a:ts[0]
+ if(!center)continue
+ const side=harm?1-a.side:support?a.side:op[4]===1?1-center.side:center.side
+ const pool=this.units.filter(x=>x.side===side&&x.hp>0&&(side===a.side||!this.has(x,155)))
+ const primary=ts.find(x=>x.side===side)||pool.slice().sort((x,y)=>y.rank-x.rank||x.i-y.i)[0]
+ if(op[7]>0&&pool.length){
+ // Replay has no Unity world transforms. Project the original attack ranges onto the front/back axis.
+ const front=Math.min(...pool.map(x=>x.reach))
+ const reach=center.side===side?center.reach:front
+ const move=s.actions.find(x=>x[2]===163&&!x[18]&&!x[19]&&!x[30]?.includes(7))
+ const gap=op[3]===0&&harm?Math.abs(num(move?.[11]?.[0])):0
+ group=pool.filter(x=>x===primary||Math.abs(x.reach-reach)+gap<=op[7])
+ }else if(group[0]?.side!==side)group=primary?[primary]:[]
  }
- if(op[3]===1&&op[7]>=3000&&ts[0]){
- const side=op[4]===1?1-ts[0].side:ts[0].side
- group=this.units.filter(x=>x.side===side&&x.hp>0&&(side===a.side||!this.has(x,155)))
- }
- if([2,4,5,6,165].includes(op[2]))group=group.filter(x=>x.side===a.side)
+ if(support)group=group.filter(x=>x.side===a.side)
+ if(harm)group=group.filter(x=>x.side!==a.side)
  prev=group
- for(const u of group)this.q.push({when:when+(op[15]?.[0]||0),a,u,op,s,depth,slot})
+ for(const u of group)this.q.push({when:when+(op[15]?.[0]||0),a,u,op,s,depth,slot,context})
  }
  }
  if(r[8]&&slot>0&&depth<4)this.enqueue(a,a.byId.get(r[8]),ts[0],time+Math.max(0,r[25]?.[0]||0)/speed,depth+1,slot,speed)
@@ -351,17 +430,69 @@ class Battle{
  }
  hit(e){
  const {a,u,op,s,depth,slot}=e,k=op[2],v=op[11]||[],r=s.trigger
- if(!u.hp||!a.hp&&!e.periodic)return
- if(r[0]===90000850&&op[19]===28)return
- const n=num(v[0]),dur=op[13],key=r[0]*100+op[1]
- const power=Math.max(1,a.atk+this.stat(a,42,43,44))*(1+this.stat(a,45,46,47)/1000)
+ if(!u.hp||!a.hp&&!e.periodic||e.token&&!u.mods.includes(e.token)&&e.when<e.token.end)return
+ if(!e.periodic){
+ for(const row of s.actions){
+ if(!row[19]||!row[20])continue
+ const name=row[20][0]
+ for(const x of [u,a,e.context.target]){
+ if(!x)continue
+ const id=x.i+'/'+name
+ if(!e.context.counts.has(id)&&r[0]!==6540)e.context.counts.set(id,this.count(x,name))
+ }
+ }
+ if(!e.context.hp.has(u.i))e.context.hp.set(u.i,u.hp*1000/u.max)
+ }
+ if(!this.eligible(e))return
+ const value=x=>this.value(a,u,x)
+ const n=value(v[0]),dur=op[13],key=r[0]*100+op[1]
+ const power=this.power(a)
+ const [name,limit]=a.status[op[28]]||[]
+ const cap=a.stateLimits.get(name)||limit||1
+ const apply=(type,amount)=>this.mod(u,type,amount,dur,a,key,cap,name)
+ if(k===162||k===158){
+ let remove=k===162?Infinity:Math.max(0,-num(v[1]))
+ u.mods=u.mods.filter(m=>m.name!==v[0]||remove--<=0)
+ return
+ }
+ if(k===191){
+ if(name)apply(191,0)
+ const action=a.byId.get(n)?.actions.find(x=>x[1]===+v[1])
+ if(action?.[30]?.includes(7))action.enabledUntil=dur?this.t+dur:Infinity
+ return
+ }
+ if(k===178&&e.context.dealt>0){
+ const heal=Math.min(u.max-u.hp,Math.round(e.context.dealt*n/1000))
+ u.hp+=heal
+ if(heal)this.fx.push(['heal',a.i,u.i,heal,slot])
+ return
+ }
+ if(k===172&&v[0]==='True'){apply(133,num(v[1]));if(v[2])apply(108,-num(v[2]));return}
+ if(k===173&&v[0]==='Hero'){apply(133,num(v[1]));apply(108,-num(v[2]));return}
+ if(k===194&&v[2]?.startsWith('$ByPiercePower(')){apply(194,value(v[2]));u.mods.at(-1).action=n*100+num(v[1]);return}
+ if(k===27){u.mp=clamp(u.mp+Math.round(6000*n/1000),0,6000);return}
+ if(k===182||k===184||k===185){
+ const skills=k===182?[n]:a.skills.slice(1,4).filter(id=>a.cd[id]>this.t).slice(0,n)
+ for(const id of skills)if(a.cd[id]>this.t){
+ const delta=num(v[1])*(k===185?(a.cd[id]-this.t)/1000:1)
+ a.cd[id]=Math.max(this.t,a.cd[id]+Math.round(delta))
+ }
+ return
+ }
+ if(k===156&&v[0]==='Stun'){
+ apply(156,0)
+ return
+ }
  if(!e.periodic&&[4,6,22,23].includes(k)&&dur>0){
+ if(name)apply(0,0)
+ const token=name?u.mods.at(-1):null
  let delay=Math.max(250,op[16]||1000)
  if(typeof delay!=='number'||!Number.isFinite(delay))delay=1000
- for(let t=delay;t<=Math.min(dur,30000)&&this.q.length<650;t+=delay)this.q.push({...e,periodic:true,when:this.t+t})
+ for(let t=delay;t<=Math.min(dur,30000)&&this.q.length<650;t+=delay)this.q.push({...e,periodic:true,token,when:this.t+t})
+ return
  }
  if([2,4,5,6,165].includes(k)){
- let amount=Math.round((([5,6].includes(k)?u.max:power)*n/1000+num(v[1]))*Math.max(0,1+this.stat(u,49)/1000))
+ let amount=Math.round(arenaScale*(([5,6].includes(k)?u.max:power)*n/1000+num(v[1]))*Math.max(0,1+this.stat(u,49)/1000))
  if(k===165){u.shield=amount;u.shieldEnd=this.t+dur}
  else u.hp=clamp(u.hp+amount,0,u.max)
  this.fx.push(['heal',a.i,u.i,amount,slot,false,false,k===165]);return
@@ -370,16 +501,10 @@ class Battle{
  if(u.side===a.side||this.has(u,155))return
  const mag=[14,23].includes(k)||k===16&&a.magic
  const dodge=this.stat(u,73,mag?75:74)-this.stat(a,76)
- if(!e.periodic&&roll()*1000<dodge){this.fx.push(['miss',a.i,u.i]);return}
- let crit=roll()*1000<150+this.stat(a,67,mag?69:68)-this.stat(u,mag?72:71)
- // HP-based damage uses the pre-bonus pool. Target HP fractions are scale invariant.
- const value=x=>{
-  if(!boost||typeof x!=='string')return num(x)
-  if(x.startsWith('$ByMaxHp('))return u.baseMax*num(x)/1000
-  if(x.startsWith('$ByCurrentHp('))return (u.hp/u.max)*u.baseMax*num(x)/1000
-  return num(x)
- }
- let raw=power*(value(v[0])+(k===16?num(v[4])*(a.stacks||0):0))/1000+value(v[1])
+ const flags=String(v[2]||'').split('|')
+ if(!flags.includes('Unavoidable')&&!e.periodic&&roll()*1000<dodge){this.fx.push(['miss',a.i,u.i]);return}
+ let crit=flags.includes('Critical')||!flags.includes('NoCritical')&&roll()*1000<150+this.stat(a,67,mag?69:68)-this.stat(u,mag?72:71)
+ let raw=power*(value(v[0])+(k===16?num(v[4])*this.count(u,v[3]):0))/1000+value(v[1])
  const flat=this.stat(u,34,mag?36:35),rate=1+this.stat(u,39,mag?41:40)/1000
  const original=Math.max(0,((u.baseDef||u.def)[+mag]+flat)*rate)
  const enhanced=Math.max(0,(u.def[+mag]+flat)*rate)
@@ -391,18 +516,19 @@ class Battle{
   else if(pierce)def*=1-clamp(num(pierce[11][3])/1000,0,1)
   raw*=(1000+original)/(1000+enhanced)
  }
- raw*=Math.max(0,1-this.stat(u,108)/1000)*(1+this.stat(a,133)/1000)
- const block=roll()*1000<this.stat(u,50,mag?52:51)
- let dmg=Math.max(0,Math.round(raw*1000/(1000+def)*(crit?1.5+this.stat(a,64)/1000:1)*(block?.5:1)*(1+this.stat(u,93,mag?95:94)/1000)*(1+this.t/90000)))
+ const bonus=a.mods.reduce((v,m)=>m.action===key?v+m.v:v,0)
+ raw*=Math.max(0,1-this.stat(u,108,mag?110:109)/1000)*(1+(this.stat(a,133)+bonus)/1000)
+ const block=!flags.includes('IgnoreBlock')&&roll()*1000<this.stat(u,50,mag?52:51)
+ let dmg=Math.max(0,Math.round(arenaScale*raw*1000/(1000+def)*(crit?1.5+this.stat(a,64)/1000:1)*(block?.5:1)*(1+this.stat(u,93,mag?95:94)/1000)*(1+this.t/90000)))
  if(block)this.proc(u,15,a,r[0])
  if(!dmg)return
  const absorbed=Math.min(u.shield,dmg);u.shield-=absorbed;dmg-=absorbed
  a.damage=(a.damage||0)+Math.min(u.hp,dmg);u.hp=Math.max(0,u.hp-dmg);u.mp=Math.min(6000,u.mp+100)
- if(dmg&&u.hp&&u.id===6)this.proc(u,8,a,r[0])
- if(k===23)a.stacks=Math.min(a.stateLimits.get('CleoBurn')||10,(a.stacks||0)+1)
+ if(dmg&&u.hp)this.proc(u,8,a,r[0])
+
  this.fx.push(['hit',a.i,u.i,dmg,slot,crit,block])
- if(!e.periodic&&r[0]!==a.weapon.effect&&depth<5){
- this.proc(a,6,u,r[0]);if(!slot&&r[29])this.proc(a,7,u,r[0]);if(crit)this.proc(a,11,u,r[0])
+ if(!e.periodic&&r[0]!==a.weapon.effect&&depth<5&&![6,11].includes(r[10])){
+ this.proc(a,6,u,r[0],dmg);if(!slot&&r[29])this.proc(a,7,u,r[0]);if(crit)this.proc(a,11,u,r[0])
  }
  if(!u.hp){this.fx.push(['dead',u.i]);this.proc(a,16,u,r[0])}
  return
@@ -410,11 +536,15 @@ class Battle{
  if(k===188&&a.id===29){this.mod(a,106,n,0,a,key);return}
  if(k===26){u.mp=clamp(u.mp+n,0,6000);return}
  if([203,205].includes(k)){this.enqueue(a,a.byId.get(n),u,this.t,depth+1,slot);return}
- if(k===214){if(v[1]==='True')a.active.add(n);else a.active.delete(n);return}
+ if(k===214){
+ if(v[1]==='True'){a.active.add(n);if(dur)a.until.set(n,this.t+dur)}
+ else{a.active.delete(n);a.until.delete(n)}
+ return
+ }
  if(k===183){if(a.cd[n]>this.t)a.cd[n]+=Math.round((a.cd[n]-this.t)*num(v[1])/1000);return}
  if(k===159||k===160){u.mods=u.mods.filter(m=>m.src===834601||(k===159?m.a===undefined||this.units[m.a].side===u.side:m.a===undefined||this.units[m.a].side!==u.side));return}
  if([141,142,143,144,145,146,148,150].includes(k)&&(this.has(u,138)||roll()*1000<this.stat(u,61))){this.fx.push(['resist',a.i,u.i]);return}
- if(k>=31&&k<=155&&!([141,142].includes(k)))this.mod(u,k,n,dur,a,key,r[0]===645?100:r[0]===8346?+a.weapon.trigger[6][4]:op[26])
+ if(k>=31&&k<=155&&!([141,142].includes(k)))apply(k,n)
  }
  step(){
  if(this.winner!=null)return
@@ -423,6 +553,7 @@ class Battle{
  for(const a of this.units){
  if(!a.hp)continue
  a.mods=a.mods.filter(m=>m.end>this.t)
+ for(const [id,end] of a.until)if(end<=this.t){a.active.delete(id);a.until.delete(id)}
  if(this.t>=a.shieldEnd)a.shield=0
  if(this.t%100===0)a.mp=clamp(a.mp+Math.round((25+this.stat(a,125)/10)*(1+this.stat(a,126)/1000)),0,6000)
  this.proc(a,2);this.proc(a,3)
@@ -559,7 +690,6 @@ function actionTrack(a,slot,id,parts){
  if(matched.length===1&&(!m.has(tag)||Math.abs(m.get(tag).len-a.duration*a.speed)>101))return matched
  return sequence([tag])
 }
-
 function startScene(ids){
  cancelAnimationFrame(animLoop)
  playing.length=0
