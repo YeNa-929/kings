@@ -658,8 +658,9 @@ function tick(g){
  if($('battle').hidden||!actors.length)return
  const now=performance.now(),sec=Math.max(0,Math.ceil((90000-g.t)/1000))
  $('clock').textContent=g.win==null?Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'):g.win===-1?'무승부':g.win===side?'승리':'패배'
- document.querySelectorAll('.total').forEach((el,k)=>{
- const group=g.units.filter((u,j)=>((j>>2)===side)===!!k)
+ document.querySelectorAll('.total').forEach(el=>{
+ const teamSide=el.contains($('my'))?side:1-side
+ const group=g.units.filter((u,j)=>(j>>2)===teamSide)
  const sum=p=>group.reduce((v,u)=>v+u[p],0),hp=sum('hp'),pct=100*hp/sum('max')
  el.querySelector('span').textContent=hp.toLocaleString()+' / '+sum('max').toLocaleString()+'  ('+Math.ceil(pct)+'%)'
  el.querySelector('u').style.clipPath='inset(0 '+(100-pct)+'% 0 0)'
