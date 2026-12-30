@@ -1,4 +1,4 @@
-const heroes=[[1,"Kasel","카셀"],[2,"Frey","프레이"],[3,"Cleo","클레오"],[4,"Roi","로이"],[5,"Gau","가우"],[7,"Lakrak","라크락"],[8,"Kaulah","카울라"],[9,"Epis","에피스"],[10,"Selene","셀레네"],[11,"Maria","마리아"],[12,"Miruru","미르르"],[13,"Lorraine","로레인"],[15,"Clause","클라우스"],[16,"Rephy","레피"],[17,"Dimael","디마엘"],[18,"Reina","레이나"],[20,"Demia","데미아"],[21,"Naila","네일라"],[22,"Rodina","로지나"],[23,"Morrah","모라"],[24,"Baudouin","보두앵"],[25,"Jane","제인"],[27,"Leo","레오"],[29,"Luna","루나"],[30,"Ell","라이아스"],[31,"Arch","아르크"],[34,"Annette","아네트"],[44,"Priscilla","프리실라"],[63,"Sonia","소니아"],[65,"Mirianne","미리안느"],[71,"Kirze","키르제"],[85,"FallenFrey","타락 프레이"],[83,"ClauseTraitor","반역자 클라우스"],[6,"Phillop","필롭"],[75,"Dakaris","다카리스"]]
+﻿const heroes=[[1,"Kasel","카셀"],[2,"Frey","프레이"],[3,"Cleo","클레오"],[4,"Roi","로이"],[5,"Gau","가우"],[7,"Lakrak","라크락"],[8,"Kaulah","카울라"],[9,"Epis","에피스"],[10,"Selene","셀레네"],[11,"Maria","마리아"],[12,"Miruru","미르르"],[13,"Lorraine","로레인"],[15,"Clause","클라우스"],[16,"Rephy","레피"],[17,"Dimael","디마엘"],[18,"Reina","레이나"],[20,"Demia","데미아"],[21,"Naila","네일라"],[22,"Rodina","로지나"],[23,"Morrah","모라"],[24,"Baudouin","보두앵"],[25,"Jane","제인"],[27,"Leo","레오"],[29,"Luna","루나"],[30,"Ell","라이아스"],[31,"Arch","아르크"],[34,"Annette","아네트"],[44,"Priscilla","프리실라"],[63,"Sonia","소니아"],[65,"Mirianne","미리안느"],[71,"Kirze","키르제"],[85,"FallenFrey","타락 프레이"],[83,"ClauseTraitor","반역자 클라우스"],[6,"Phillop","필롭"],[75,"Dakaris","다카리스"]]
 const $=id=>document.getElementById(id),say=t=>$('msg').textContent=t
 let deck=[],key=0,match,timer,mine,waiting=false
 const audioFiles=fetch('audio/events.json?v=15').then(r=>r.json()).catch(()=>({}))
@@ -607,7 +607,7 @@ function initGL(){
  gl.activeTexture(gl.TEXTURE0)
 }
 async function model(name){
- const response=await fetch('models/'+name+'.gz?v='+(name==='Jane'?8:7))
+ const response=await fetch('models/'+name+'.gz?v=20')
  if(!response.ok)throw Error(name+' '+response.status)
  let data=await response.arrayBuffer()
  if(new Uint8Array(data)[0]===31)data=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
@@ -628,10 +628,12 @@ async function model(name){
  buffer(gl.ELEMENT_ARRAY_BUFFER,read(n*4));draws.push({tex,n,vao});gl.bindVertexArray(null)
  }}
  const bones=int()
- const byName=new Map()
+ const byName=new Map(),ordered=[]
  for(let i=int();i>0;i--){
  const tag=new TextDecoder().decode(read(int())),count=int(),len=float()*1000,values=new Float32Array(read(count*bones*48).slice().buffer)
- byName.set(tag.split('_').pop(),{tag,count,len,values})}
+ const clip={tag,count,len,values}
+ ordered.push(clip);byName.set(tag.split('_').pop(),clip)}
+ if(p<data.byteLength)for(const c of ordered)c.sockets=new Float32Array(read(c.count*256).slice().buffer)
  const get=k=>byName.get(k)
  clips.push(get('Idle')||get('Astand'),get('Attack1')||get('Attack1-1'),get('Skill1'),get('Skill2'),get('Skill3'),get('Damage'),get('Dead'),get('Victory'),get('Run'))
  if(p!==data.byteLength||!clips[0])throw Error('model '+name)
@@ -653,6 +655,10 @@ async function preload(ids,k){
  await Promise.all([task(),task(),task()])
 }
 const ranks={"1":30,"2":10,"3":20,"4":30,"5":30,"7":20,"8":10,"9":30,"10":10,"11":20,"12":20,"13":20,"15":30,"16":10,"17":10,"18":30,"20":30,"21":30,"22":10,"23":30,"24":20,"25":30,"27":10,"29":10,"30":10,"31":10,"34":20,"44":30,"63":30,"65":20,"71":30,"85":10,"83":30,"6":30,"75":10}
+// Original BeginFireSkill and FireSkill action names, offsets and attachment points.
+const actionNames={"100":"Attack1-1","101":"Attack1-2","102":"Attack1-3","103":"Attack1-4","104":"Attack1-1","105":"Attack1-2","106":"Attack1-3","107":"Attack1-4","114":"Skill1","116":"Skill1","130":"Skill2","140":"Attack3-1","144":"Attack3-2","145":"Attack3-3","148":"Attack3-1","149":"Attack3-2","200":"Attack1","210":"Skill1","220":"Attack2","227":"Attack2","230":"Skill2","240":"Skill3","300":"Attack1","310":"Skill1","330":"Skill2","340":"Attack3","400":"Attack1-1","401":"Attack1-2","402":"Attack1-3","410":"Skill1-2","420":"Skill1-1","430":"Skill2-1","434":"Skill2-2","435":"Skill2-3","436":"Skill2-4","437":"Skill2-5","444":"Attack3","500":"Attack1-1","501":"Attack1-2","502":"Attack1-3","510":"Skill1","520":"Attack2","530":"Skill2","600":"Attack1-1","601":"Attack1-2","602":"Attack1-3","603":"Attack1-4","610":"Skill1","620":"Attack2","630":"Skill2","700":"Attack1","710":"Skill1","720":"Attack2","730":"Skill2","800":"Attack1","810":"Skill1","820":"Attack2","830":"Skill2","840":"Attack3","900":"Attack1-1","901":"Attack1-2","902":"Attack1-3","903":"Attack1-4","910":"Skill1-1","914":"Skill1-2","915":"Skill1-3","930":"Skill2","944":"Attack3","1000":"Attack1","1010":"Skill1","1030":"Skill2","1040":"Attack3","1100":"Attack1","1110":"Skill1","1130":"Skill2","1140":"Attack3","1200":"Attack1","1210":"Skill1","1220":"Attack3","1230":"Skill2","1300":"Attack1","1310":"Skill1","1320":"Attack3","1330":"Skill2","1500":"Attack1-1","1501":"Attack1-2","1502":"Attack1-3","1510":"Skill1","1520":"Attack2","1534":"Skill2","1540":"Attack3","1600":"Attack1","1610":"Skill1","1620":"Skill2","1630":"Skill3","1640":"Attack2","1700":"Attack1-1","1701":"Attack1-2","1702":"Attack1-3","1710":"Skill1","1714":"Skill1","1720":"Skill2-1","1730":"Skill3","1800":"Attack1-1","1801":"Attack1-2","1802":"Attack1-3","1810":"Skill1-3","1820":"Skill2","1830":"Skill3","2000":"Attack1-1","2001":"Attack1-2","2002":"Attack1-3","2010":"Skill1","2020":"Skill2","2030":"Skill3A","2034":"Skill3C","2100":"Attack1-1","2101":"Attack1-2","2102":"Attack1-3","2103":"Attack1-4","2110":"Skill1-a","2114":"Skill1-b","2120":"Skill2-1","2130":"Skill3","2200":"Attack1","2210":"Skill1-1","2214":"Skill1-2","2215":"Skill1-3","2220":"Skill2","2230":"Skill3-1","2234":"Skill3-3","2240":"Attack2","2300":"Attack1-1","2301":"Attack1-2","2302":"Attack1-3","2303":"Attack1-4","2310":"Skill1","2320":"Skill2","2334":"Skill3","2400":"Attack1","2410":"Skill1","2420":"Skill2","2430":"Skill3","2500":"Attack1-1","2501":"Attack1-2","2502":"Attack1-3","2514":"Skill1","2520":"Skill2","2530":"Skill3","2544":"Attack2-2","2700":"Attack1","2710":"Skill1","2720":"Skill2","2730":"Skill3","2740":"Attack2","2900":"Attack1","2910":"Skill1","2920":"Skill2","2930":"Skill3","2940":"Attack1","3000":"Attack1","3010":"Skill1","3020":"Skill2","3030":"Skill3","3100":"Attack1","3110":"Skill1","3120":"Skill2","3130":"Skill3","3140":"Skill3","3400":"Attack1","3410":"Skill1","3420":"Skill2","3430":"Skill3","4400":"Attack1-1","4401":"Attack1-2","4402":"Attack1-3","4410":"Skill1","4420":"Skill2","4430":"Skill3","6300":"Attack1-1","6301":"Attack1-2","6302":"Attack1-3","6303":"Attack1-4","6310":"Skill1","6320":"Skill2","6330":"Skill3","6500":"Attack1-1","6501":"Attack1-2","6502":"Attack1-3","6503":"Attack1-4","6510":"Skill1","6520":"Skill2-1","6524":"Skill2-2","6525":"Skill2-1","6530":"Skill3-1","6534":"Skill3-2","6535":"Skill3-3","7100":"Attack1-1","7101":"Attack1-2","7102":"Attack1-3","7110":"Skill1","7120":"Skill2","7130":"Skill3","7500":"Attack1-1","7501":"Attack1-2","7502":"Attack1-3","7510":"Skill1","7520":"Skill2","7530":"Skill3","7534":"Skill3","7544":"Skill2","8300":"Attack1-1","8310":"Skill1","8320":"Skill2","8330":"Skill3-2-1","8500":"Attack1","8510":"Skill1","8520":"Skill2","8530":"Skill3-1","8534":"Skill3-3"}
+const actionFX={"114":[[1000,0,-1],[1001,0,2]],"130":[[30,0,-1]],"140":[[1001,0,2],[1002,0,-1]],"144":[[1003,0,-1]],"210":[[10,0,-1]],"230":[[20,0,-1]],"240":[[30,0,-1]],"310":[[10,0,-1]],"330":[[33,0,-1],[30,0,-1]],"340":[[20,0,-1]],"420":[[20,0,-1]],"430":[[10,0,-1]],"434":[[14,0,-1]],"435":[[14,0,-1]],"436":[[14,0,-1]],"440":[[1000,0,-1]],"444":[[1001,0,-1],[30,0,-1]],"510":[[20,0,-1],[24,0,-1]],"520":[[10,0,-1],[1000,0,-1]],"530":[[30,0,-1]],"610":[[1000,0,-1]],"620":[[1001,0,-1]],"630":[[1002,0,-1]],"710":[[1000,0,-1],[1001,833,-1]],"810":[[10,0,-1]],"820":[[20,0,-1],[23,1200,-1]],"830":[[30,0,-1]],"910":[[20,0,-1],[1000,0,-1],[1001,0,-1]],"915":[[24,600,-1],[1002,0,-1]],"930":[[30,0,-1]],"944":[[10,0,-1]],"1010":[[10,0,-1]],"1030":[[30,0,-1]],"1040":[[20,0,-1]],"1110":[[10,0,-1],[1000,0,-1],[1001,0,-1]],"1130":[[30,0,-1]],"1140":[[1002,0,1],[20,0,-1]],"1210":[[10,0,-1],[12,0,-1]],"1220":[[22,0,-1]],"1230":[[33,0,-1],[30,0,-1]],"1310":[[10,0,-1]],"1320":[[20,0,-1]],"1330":[[30,0,-1]],"1510":[[30,0,-1]],"1520":[[20,0,-1]],"1534":[[10,0,-1]],"1610":[[10,0,-1]],"1620":[[1000,0,-1]],"1630":[[30,0,-1],[33,0,-1]],"1710":[[10,0,-1]],"1720":[[20,0,-1]],"1730":[[30,0,-1],[32,0,-1]],"1810":[[1000,0,-1],[1001,0,-1]],"1830":[[1002,0,2],[1003,0,-1]],"2020":[[1000,0,-1]],"2030":[[1001,0,3]],"2110":[[1000,0,-1]],"2120":[[1001,0,-1]],"2130":[[1002,0,-1]],"2210":[[10,0,-1]],"2214":[[1000,0,-1]],"2215":[[12,0,-1],[1001,100,-1]],"2220":[[20,0,-1]],"2230":[[1002,0,-1],[32,0,-1]],"2310":[[10,0,-1]],"2320":[[20,0,-1]],"2334":[[30,0,-1]],"2410":[[1000,0,-1]],"2420":[[1001,0,-1],[1002,2200,-1]],"2430":[[1003,0,-1]],"2710":[[10,0,-1]],"2720":[[20,0,-1]],"2730":[[30,0,-1]],"2910":[[10,0,-1],[1000,200,-1]],"2920":[[20,0,-1]],"2930":[[1001,0,-1]],"3010":[[10,0,-1]],"3020":[[20,0,-1]],"3030":[[30,0,-1]],"3110":[[10,0,-1]],"3120":[[20,0,-1]],"3130":[[30,0,-1]],"3410":[[10,0,-1]],"3420":[[20,0,-1]],"3430":[[30,0,-1]],"4410":[[10,0,-1]],"4420":[[20,0,-1]],"4430":[[30,0,-1]],"6310":[[10,0,-1]],"6320":[[20,0,-1]],"6330":[[30,0,-1]],"6510":[[10,0,-1]],"6520":[[20,0,-1]],"6530":[[30,0,-1],[1000,0,-1]],"7110":[[10,0,-1]],"7120":[[20,0,-1]],"7130":[[30,0,-1],[34,0,-1]],"7510":[[10,0,-1]],"7520":[[20,0,-1]],"7530":[[30,0,-1]],"7534":[[30,0,-1]],"8310":[[10,0,-1]],"8320":[[20,0,-1]],"8330":[[1000,0,-1],[1001,0,-1],[1002,0,-1],[1003,0,-1],[1004,0,-1]],"8510":[[10,0,-1]],"8520":[[20,0,-1]],"8530":[[30,0,-1],[33,0,-1]]}
+const skillChains={"110":[110,114],"130":[130],"140":[140,144,145],"210":[210],"230":[230],"240":[240],"310":[310],"330":[330],"340":[340],"420":[420],"430":[430,434,435,436,437],"440":[440,444],"510":[510],"520":[520],"530":[530],"610":[610],"620":[620],"630":[630],"710":[710],"720":[720],"730":[730],"810":[810],"820":[820],"830":[830],"910":[910,915],"930":[930,934],"940":[940,944],"1010":[1010,1020],"1030":[1030,1020],"1040":[1040,1020],"1110":[1110],"1130":[1130],"1140":[1140],"1210":[1210],"1220":[1220],"1230":[1230],"1310":[1310],"1320":[1320],"1330":[1330],"1510":[1510],"1520":[1520],"1530":[1530,1534],"1610":[1610],"1620":[1620],"1630":[1630],"1710":[1710],"1720":[1720],"1730":[1730],"1810":[1810],"1820":[1820],"1830":[1830],"2010":[2010],"2020":[2020],"2030":[2030,2034],"2110":[2110,2114],"2120":[2120],"2130":[2130],"2210":[2210,2214,2215],"2220":[2220],"2230":[2230,2234],"2310":[2310,2314],"2320":[2320],"2330":[2330,2334],"2410":[2410],"2420":[2420],"2430":[2430],"2710":[2710],"2720":[2720],"2730":[2730],"2910":[2910],"2920":[2920],"2930":[2930],"3010":[3010],"3020":[3020],"3030":[3030],"3110":[3110],"3120":[3120],"3130":[3130],"3410":[3410,3414],"3420":[3420,3424],"3430":[3430,3434],"4410":[4410],"4420":[4420],"4430":[4430],"6310":[6310],"6320":[6320],"6330":[6330],"6510":[6510],"6520":[6520,6524],"6530":[6530,6534,6535],"7110":[7110],"7120":[7120],"7130":[7130],"7510":[7510],"7520":[7520],"7530":[7530,7534],"8310":[8310],"8320":[8320],"8330":[8330,8334],"8510":[8510],"8520":[8520],"8530":[8530,8534]}
 function actionTrack(a,slot,id,parts){
  const m=a.m?.byName
  if(!m)return []
@@ -660,11 +666,7 @@ function actionTrack(a,slot,id,parts){
  const tag='Skill'+slot
  // Compound clips are kept separate and use the asset's frame rate.
  const sequence=names=>names.map(n=>m.get(n)).filter(Boolean)
- const aliases={110:'Skill1',140:'Attack3',130:'Skill2',440:'Attack3',520:'Attack2',510:'Skill1',530:'Skill2',730:'Attack3',820:'Attack2',830:'Skill2',940:'Attack3',930:'Skill2',1040:'Attack3',1030:'Skill2',1220:'Attack2',1230:'Skill1',1530:'Attack2',1520:'Skill2',1510:'Skill1'}
- if(aliases[id]&&m.has(aliases[id]))return sequence([aliases[id]])
  if(id===7530&&parts.length>1)return sequence(['Skill3','Skill3'])
- if(id===620)return sequence(['Attack3'])
- if(id===630)return sequence(['Skill2'])
  if(id===8530||id===8330||id===2230||id===2210){
  const first=m.get(tag+'-1'),last=m.get(tag+'-3')
  const loop=sequence(id!==8330?[tag+'-2']:['Skill3-2-1','Skill3-2-2','Skill3-2-3'])
@@ -685,10 +687,10 @@ function actionTrack(a,slot,id,parts){
  if(id===1720)return sequence(['Skill2-1'])
  if(id===1810)return sequence(['Skill1-3'])
  if(id===910)return sequence(['Skill1-1','Skill1-2','Skill1-3'])
- if(!m.has(tag)&&m.has(tag+'-1'))return sequence([...m.keys()].filter(k=>k.startsWith(tag+'-')).sort())
- const matched=[...m.values()].filter(c=>/^(Skill|Attack)[123]_/.test(c.tag)&&!c.tag.includes('-')&&Math.abs(c.len-a.duration*a.speed)<101)
- if(matched.length===1&&(!m.has(tag)||Math.abs(m.get(tag).len-a.duration*a.speed)>101))return matched
- return sequence([tag])
+ const chain=parts.length>1?parts.map(p=>p[0]):skillChains[id]||[id]
+ const found=sequence(chain.map(k=>actionNames[k]))
+ if(found.length)return found
+ return sequence([tag,tag+'-1']).slice(0,1)
 }
 function startScene(ids){
  cancelAnimationFrame(animLoop)
@@ -755,9 +757,14 @@ function startScene(ids){
  if(a.lastK!==clip){a.lastK=clip;a.change=now}
  const phase=clip===clips[0]||k===8?((now-a.change)%clip.len)/clip.len:Math.min(1,pos/clip.len)
  const f=phase*(clip.count-1),size=bones*12,idx=Math.floor(f)*size,end=Math.min(idx+size,clip.values.length-size)
+ const si=Math.round(f)*64
+ a.sockets=clip.sockets?.subarray(si,si+64)
  const hand=fxCache.get(code(a.id))?.anchors.get(clip.tag)
  a.hand=null
- if(hand?.length){
+ if(a.sockets){
+ const [px,py,pz]=a.sockets.subarray(12,15)
+ a.hand={x:a.x+(pz*.94-px*.341)*(a.face||a.dir)*.115,y:a.y+py*.252+(-pz*.341-px*.94)*.13}
+ }else if(hand?.length){
  const hf=phase*(hand.length/3-1),lo=Math.floor(hf)*3,hi=Math.min(lo+3,hand.length-3)
  const coord=d=>hand[lo+d]+(hand[hi+d]-hand[lo+d])*(hf%1)
  const px=coord(0),py=coord(1),pz=coord(2)
@@ -834,9 +841,9 @@ function initEffects(){
  }
  compile(fg.VERTEX_SHADER,`precision highp float;
  layout(location=0) in vec3 point;layout(location=1) in vec2 uv;layout(location=2) in vec4 color;
- uniform mat4 world;uniform vec4 anchor;out vec2 v;out vec4 hue;
+ uniform mat4 world,socket;uniform vec4 anchor;out vec2 v;out vec4 hue;
  void main(){
- vec3 p=(world*vec4(point/512.,1.)).xyz;
+ vec3 p=(socket*world*vec4(point/512.,1.)).xyz;
  float x=(p.z*.94-p.x*.341)*anchor.z;
  float z=-p.z*.341-p.x*.94;
  gl_Position=vec4(anchor.x+x*.115,.08+.8*(anchor.y+p.y*.252+z*.13),0.,1.);
@@ -847,7 +854,7 @@ function initEffects(){
  void main(){vec4 c=texture(tex,v)*hue*tint;float peak=max(max(c.r,c.g),c.b);float white=min(min(c.r,c.g),c.b);outColor=vec4(c.rgb/max(1.,peak)*c.a*(1.-.55*smoothstep(.55,1.,white)),1.);}`)
  fg.linkProgram(pipeline);if(!fg.getProgramParameter(pipeline,fg.LINK_STATUS))throw Error(fg.getProgramInfoLog(pipeline))
  fg.useProgram(pipeline)
- loc=Object.fromEntries(['world','anchor','tint'].map(k=>[k,fg.getUniformLocation(pipeline,k)]))
+ loc=Object.fromEntries(['world','anchor','tint','socket'].map(k=>[k,fg.getUniformLocation(pipeline,k)]))
  vertex=fg.createBuffer();indexBuffer=fg.createBuffer()
  fg.bindBuffer(fg.ARRAY_BUFFER,vertex);fg.bindBuffer(fg.ELEMENT_ARRAY_BUFFER,indexBuffer)
  for(let i=0;i<3;i++){fg.enableVertexAttribArray(i);fg.vertexAttribPointer(i,[3,2,4][i],i===2?fg.UNSIGNED_BYTE:fg.SHORT,i===2,14,[0,6,10][i])}
@@ -857,7 +864,7 @@ const identity=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1])
 async function loadEffects(n,k){
  if(!fg||fxCache.has(n))return
  if(!pipeline)initEffects()
- const response=await fetch('battle/'+n+'.fx.gz?v='+(n==='Jane'?2:1))
+ const response=await fetch('battle/'+n+'.fx.gz?v=20')
  if(!response.ok)throw Error('Missing effects '+n)
  let data=await response.arrayBuffer()
  if(new Uint8Array(data)[0]===31)data=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
@@ -909,13 +916,14 @@ async function loadEffects(n,k){
  if(key===k){fxCache.set(n,{assets,textures,anchors});return}
  }finally{if(!fxCache.has(n))textures.forEach(t=>fg.deleteTexture(t))}
 }
-function playGeometry(a,slot,part,target,begin,flight=0){
- const frames=fxCache.get(code(a.id))?.assets.get(slot*10+part)
+const identitySocket=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1])
+function playGeometry(a,slot,part,target,begin,flight=0,key=slot*10+part,socket=-1){
+ const frames=fxCache.get(code(a.id))?.assets.get(key)
  if(!frames)return false
  const speed=part===0||part>=4?a.speed||1:1
  const natural=frames.length*1000/30/speed
  const duration=flight||(part===3&&a.duration>natural?a.duration:natural)
- playing.push({a,target,frames,begin,duration,flight,part,speed,marks:a.strikes})
+ playing.push({a,target,frames,begin,duration,flight,part,speed,socket,marks:a.strikes})
  return true
 }
 function renderGeometry(now){
@@ -937,6 +945,7 @@ function renderGeometry(now){
  }
  const opacity=Math.min(1,(1-p)*8)*(part===1?.76:1)
  fg.uniform4f(loc.anchor,x,y,dir,0)
+ fg.uniformMatrix4fv(loc.socket,false,e.socket>=0&&a.sockets?a.sockets.subarray(e.socket*16,e.socket*16+16):identitySocket)
  for(const {mat,world,mesh} of frames[f]){
  fg.bindTexture(fg.TEXTURE_2D,mat.tex)
  const [r,g,b,alpha]=mat.tint
@@ -957,15 +966,31 @@ function renderGeometry(now){
 function beginAction(a,target,slot,id,parts){
  const now=a.time,combo=slot?0:id%100,part=combo>0&&combo<4?combo+3:0
  a.strikes=[]
- if(!playGeometry(a,slot,part,a,now)&&part)playGeometry(a,slot,0,a,now)
- if(slot)playGeometry(a,slot,3,a,now)
+ const scheduled=slot&&parts.some(([k])=>actionFX[k]?.some(([key])=>fxCache.get(code(a.id))?.assets.has(key)))
+ if(!scheduled&&!playGeometry(a,slot,part,a,now)&&part)playGeometry(a,slot,0,a,now)
+ if(slot&&!scheduled)playGeometry(a,slot,3,a,now)
+ if(id===8330&&scheduled){
+ let at=now
+ for(const clip of a.track){
+ const idx=['Skill3-2-2','Skill3-2-3','Skill3-2-1','Skill3-1','Skill3-3'].indexOf(clip.tag.split('_').pop())
+ if(idx>=0)playGeometry(a,slot,0,a,at,0,actionFX[id][idx][0])
+ at+=clip.len/a.speed
+ }
+ }
  const seen=new Set()
  let offset=0
  a.travel=[]
  for(const [skill,len] of parts){
  const src=match?.units[actors.indexOf(a)]?.byId.get(skill)
  if(!src)continue
- if(offset&&slot)playGeometry(a,slot,3+parts.findIndex(p=>p[0]===skill),a,now+offset)
+ const before=playing.length
+ if(scheduled&&id!==8330){
+ for(const [key,delay,socket] of actionFX[skill]||[]){
+ if(key===slot*10+2)continue
+ playGeometry(a,slot,key===slot*10+3?3:0,a,now+offset+delay/a.speed,0,key,socket)
+ }
+ }
+ if(!scheduled&&offset&&slot)playGeometry(a,slot,3+parts.findIndex(p=>p[0]===skill),a,now+offset)
  for(const mark of src.trigger[27]?.length?src.trigger[27]:['0']){
  const ids=mark.match(/\[([^\]]+)\]/)?.[1].split(':').map(Number)
  const t=offset+(parseInt(mark)||0)/a.speed
@@ -982,6 +1007,9 @@ function beginAction(a,target,slot,id,parts){
  const travel=delay||Math.min(arrival,Math.max(100,Math.abs(target.x-a.x)*310))
  playGeometry(a,slot,2,target,now+arrival-travel,travel)
  }
+ }
+ if(scheduled&&actionFX[skill]?.some(([k])=>k===slot*10+2)&&!playing.slice(before).some(e=>e.flight)){
+ playGeometry(a,slot,2,a,now+offset)
  }
  offset+=len/a.speed
  }
