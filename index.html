@@ -53,7 +53,12 @@ body:has(#battle:not([hidden])){overflow:hidden;background:black}
 .amount,.burst{pointer-events:none;position:absolute;transform:translate(-50%,-50%);animation:rise .78s forwards;font-size:1.65cqw;z-index:2}
 .heal{color:#73ff94}.crit{color:#ffbe49;font-size:2cqw}
 @keyframes rise{to{translate:0 -5cqw;opacity:0}}
-.burst{width:23%;mix-blend-mode:screen;animation:impact .68s ease-out forwards;z-index:1}
+#stage{isolation:isolate}
+#effects{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:black;mix-blend-mode:screen;opacity:.66;z-index:0}
+#effects .burst{mix-blend-mode:lighten;filter:saturate(1.45) brightness(.92);animation:none}
+#game{z-index:1;pointer-events:none}
+.hp{z-index:2}
+.amount{z-index:3}
 @keyframes impact{from{transform:translate(-50%,-50%) scale(.35);opacity:.55}35%{opacity:1}to{transform:translate(-50%,-50%) scale(1.4);opacity:0}}
 
 #shell{position:absolute;inset:0;margin:auto;width:min(100vw,180dvh);aspect-ratio:1.8;container-type:inline-size;text-shadow:0 1px 3px black}
@@ -125,7 +130,7 @@ body:has(#battle:not([hidden])){overflow:hidden;background:black}
 <div id="list"></div></section>
 <section id="lobby" hidden><div class="bar"><h1>등록 덱</h1><button id="refresh">새로고침</button></div><div id="mine"></div><div class="bar"><h2>상대 덱</h2><span id="count"></span></div><div id="people"></div></section>
 <section id="battle" hidden><div id="shell"><div id="stage">
-<canvas id="game" width="1440" height="640"></canvas>
+<div id="effects" aria-hidden="true"></div><canvas id="game" width="1440" height="640"></canvas>
 <div id="score"><div class="total"><i><u></u></i><span></span><strong id="my"></strong></div><b id="clock"></b><div class="total"><i><u></u></i><span></span><strong id="other"></strong></div></div>
 </div><div id="damage"></div><div id="panel"></div><div id="log"></div><nav id="tools"><button id="again">대기실</button><button hidden id="change">다시 편성</button><button id="full">전체화면</button></nav></div></section><footer>원본 에셋 기반 4대4 웹 전투 · 일부 스킬과 전투 판정은 근사 구현입니다.</footer>
-<script src="app.js?v=13"></script></html>
+<script src="app.js?v=14"></script></html>

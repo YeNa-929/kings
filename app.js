@@ -436,7 +436,7 @@ function initGL(){
  float x=p.z*at.z+p.x*at.w;float z=p.z*at.w-p.x*at.z;
  gl_Position=vec4(at.x+x*.115,at.y+p.y*.252+z*.13,(at.y+z*.12-p.y*.05)*.5,1.);v=uv;}`)
  shader(gl.FRAGMENT_SHADER,`precision highp float;uniform sampler2D diffuse;uniform float flash;in vec2 v;out vec4 color;
- void main(){vec3 rgb=texture(diffuse,v).rgb;color=vec4(mix(rgb,vec3(1.),flash),1.);}`)
+ void main(){vec3 rgb=texture(diffuse,v).rgb;color=vec4(rgb*(1.+flash*.28),1.);}`)
  gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
  gl.useProgram(program);gl.enable(gl.DEPTH_TEST)
  gl.uniform1i(gl.getUniformLocation(program,'pose'),1);gl.uniform1i(gl.getUniformLocation(program,'diffuse'),0)
@@ -619,14 +619,15 @@ function burst(a,slot,target,hit=false){
  const el=document.createElement('div')
  el.className='burst';el.style.backgroundImage='url(battle/'+name+'.jpg?v=7)'
  el.style.backgroundSize=grid*100+'% '+grid*100+'%'
- el.style.width=(!slot?12:hit?18:27)+'%'
- el.style.maskImage='radial-gradient(ellipse,#000 46%,transparent 72%)'
+ el.style.width=(!slot?11:hit?16:26)+'%'
+ el.style.maskImage='radial-gradient(ellipse,#000 34%,transparent 70%)'
  el.style.aspectRatio='1';el.style.animation='none'
- $('stage').append(el)
+ $('effects').append(el)
  const begin=hit?performance.now():a.time,duration=grid===4?1360:grid*grid*1000/30
  function frame(now){
  const p=Math.max(0,(now-begin)/duration)
  if(p>=1||!el.isConnected||$('battle').hidden){el.remove();return}
+ el.style.opacity=Math.min(1,p*18,(1-p)*6)*(hit?.83:1)
  const f=Math.floor(p*grid*grid)
  el.style.backgroundPosition=(f%grid*100/(grid-1))+'% '+(Math.floor(f/grid)*100/(grid-1))+'%'
  el.style.left=(50+target.x*50)+'%';el.style.top=(35-target.y*40)+'%'
@@ -686,7 +687,7 @@ function tick(g){
  const a=actors[i],target=actors[j]
  if(type==='cast'){
  a.time=now;a.clip=value+1;a.target=j;a.duration=critical||900;a.speed=Number(block)||1;a.track=actionTrack(a,value,slot,Array.isArray(shield)?shield:[])
- if(value){burst(a,value,a);const b=$('f'+i)?.querySelectorAll('.skill')[value-1];b?.animate([{filter:'brightness(3)'},{filter:'brightness(1)'}],500)}
+ if(value){burst(a,value,a);const b=$('f'+i)?.querySelectorAll('.skill')[value-1];b?.animate([{filter:'brightness(1.35)'},{filter:'brightness(1)'}],500)}
  a.action=value?'Skill'+value:'Attack1'
  if(value||now-(voices[i]||-3000)>4500){cue('Voice',a,a.action);voices[i]=now}
  if(value)$('log').textContent=label(a.id)+' · 스킬 '+value+' → '+label(target.id)
