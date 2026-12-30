@@ -607,7 +607,7 @@ function initGL(){
  gl.activeTexture(gl.TEXTURE0)
 }
 async function model(name){
- const response=await fetch('models/'+name+'.gz?v=7')
+ const response=await fetch('models/'+name+'.gz?v='+(name==='Jane'?8:7))
  if(!response.ok)throw Error(name+' '+response.status)
  let data=await response.arrayBuffer()
  if(new Uint8Array(data)[0]===31)data=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
@@ -857,7 +857,7 @@ const identity=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1])
 async function loadEffects(n,k){
  if(!fg||fxCache.has(n))return
  if(!pipeline)initEffects()
- const response=await fetch('battle/'+n+'.fx.gz?v=1')
+ const response=await fetch('battle/'+n+'.fx.gz?v='+(n==='Jane'?2:1))
  if(!response.ok)throw Error('Missing effects '+n)
  let data=await response.arrayBuffer()
  if(new Uint8Array(data)[0]===31)data=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
