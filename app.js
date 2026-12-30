@@ -122,7 +122,7 @@ async function report(fightId,battle,k){
 }
 async function fight(id){
  say('전투 준비 중')
- const {a,b,data,fightId,seed}=await request('fight',{id})
+ const {a,b,data,fightId,seed}=await request('fight',{id,rules:2})
  mine=a;deck=a.deck.slice();$('nick').value=a.name
  const k=++key
  await preload([...deck,...b.deck],k)
@@ -143,7 +143,7 @@ async function fight(id){
  timer=setTimeout(advance,1100)
 }
 
-function createBattle(data,first,second,seed){
+function createBattle(data,first,second,seed,boost=true){
  // Use the same random sequence for browser combat and server replay.
  function roll(){
  seed=(Math.imul(seed,1664525)+1013904223)>>>0
@@ -220,6 +220,12 @@ class Battle{
  const src=heroes.get(h.id),s=src.stats
  const a={...h,i,side:i>>2,hp:s[5],max:s[5],atk:s[1],def:[s[7],s[9]],mp:0,auto:true,cd:{},busy:0,next:0,shield:0,shieldEnd:0,mods:[],timers:new Map(),casts:[],combo:0,rank:src.creature[18],magic:src.creature[12]?.includes(2)}
  for(const m of h.modifiers){if(m.type===31)a.hp=a.max=Math.round(a.hp*(1+m.value/1000));else a.mods.push({type:m.type,v:m.value,end:m.duration||Infinity})}
+ // Apply the arena bonus after equipment without changing the source stats.
+ if(boost){
+  a.baseMax=a.max; a.baseDef=a.def
+  a.hp=a.max=Math.round(a.max*1.5)
+  a.def=a.def.map(value=>Math.round(value*1.25))
+ }
  a.active=new Set([...h.skills,...src.creature.slice(49,51).flat().filter(Boolean),h.weapon.effect])
  for(const x of h.applied)if(x[2]===214)a.active.add(+x[11][0])
  for(const s of h.events.get(3)||[])a.timers.set(s.trigger[0],num(s.trigger[11]?.[0])||1000)
@@ -343,8 +349,25 @@ class Battle{
  const dodge=this.stat(u,73,mag?75:74)-this.stat(a,76)
  if(!e.periodic&&roll()*1000<dodge){this.fx.push(['miss',a.i,u.i]);return}
  let crit=roll()*1000<150+this.stat(a,67,mag?69:68)-this.stat(u,mag?72:71)
- let raw=power*(n+(k===16?num(v[4])*(a.stacks||0):0))/1000+num(v[1])
- const def=Math.max(0,(u.def[+mag]+this.stat(u,34,mag?36:35))*(1+this.stat(u,39,mag?41:40)/1000)-this.stat(a,57))
+ // HP-based damage uses the pre-bonus pool. Target HP fractions are scale invariant.
+ const value=x=>{
+  if(!boost||typeof x!=='string')return num(x)
+  if(x.startsWith('$ByMaxHp('))return u.baseMax*num(x)/1000
+  if(x.startsWith('$ByCurrentHp('))return (u.hp/u.max)*u.baseMax*num(x)/1000
+  return num(x)
+ }
+ let raw=power*(value(v[0])+(k===16?num(v[4])*(a.stacks||0):0))/1000+value(v[1])
+ const flat=this.stat(u,34,mag?36:35),rate=1+this.stat(u,39,mag?41:40)/1000
+ const original=Math.max(0,((u.baseDef||u.def)[+mag]+flat)*rate)
+ const enhanced=Math.max(0,(u.def[+mag]+flat)*rate)
+ let def=Math.max(0,original-this.stat(a,57))
+ if(boost){
+  // Apply the same relative arena mitigation even when defence is bypassed.
+  const pierce=s.actions.find(x=>x[2]===202&&!x[18]&&!x[19]&&!x[30]?.includes(7)&&+x[11]?.[0]===r[0]&&+x[11]?.[1]===op[1]&&x[11]?.[2]==='PiercePower')
+  if(String(v[2]).includes('IgnoreDefence'))def=0
+  else if(pierce)def*=1-clamp(num(pierce[11][3])/1000,0,1)
+  raw*=(1000+original)/(1000+enhanced)
+ }
  const block=roll()*1000<this.stat(u,50,mag?52:51)
  let dmg=Math.max(0,Math.round(raw*1000/(1000+def)*(crit?1.5+this.stat(a,64)/1000:1)*(block?.5:1)*(1+this.stat(u,93,mag?95:94)/1000)*(1+this.t/90000)))
  if(block)this.proc(u,15,a,r[0])
