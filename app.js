@@ -1,6 +1,6 @@
 const heroes=[[1,"Kasel","카셀"],[2,"Frey","프레이"],[3,"Cleo","클레오"],[4,"Roi","로이"],[5,"Gau","가우"],[7,"Lakrak","라크락"],[8,"Kaulah","카울라"],[9,"Epis","에피스"],[10,"Selene","셀레네"],[11,"Maria","마리아"],[12,"Miruru","미르르"],[13,"Lorraine","로레인"],[15,"Clause","클라우스"],[16,"Rephy","레피"],[17,"Dimael","디마엘"],[18,"Reina","레이나"],[20,"Demia","데미아"],[21,"Naila","네일라"],[22,"Rodina","로지나"],[23,"Morrah","모라"],[24,"Baudouin","보두앵"],[25,"Jane","제인"],[27,"Leo","레오"],[29,"Luna","루나"],[30,"Ell","라이아스"],[31,"Arch","아르크"],[34,"Annette","아네트"],[44,"Priscilla","프리실라"],[63,"Sonia","소니아"],[65,"Mirianne","미리안느"],[71,"Kirze","키르제"]]
 const $=id=>document.getElementById(id),say=t=>$('msg').textContent=t
-let deck=[],socket,me,key,loaded,heart
+let deck=[],key=0,match,timer,mine,waiting=false
 const audioFiles=fetch('audio/events.json').then(r=>r.json()).catch(()=>({}))
 const music=new Audio(),voice=new Audio()
 music.loop=true
@@ -23,84 +23,350 @@ async function playCue(code){
  const sound=new Audio('audio/'+encodeURIComponent(file))
  await sound.play().catch(()=>{})
 }
-window.addEventListener('pagehide',()=>{music.pause();voice.pause();socket?.close()})
-let editing=false
+window.addEventListener('pagehide',()=>{music.pause();voice.pause();clearTimeout(timer)})
+
 const faces=heroes.map(([id,n,label])=>{
  const b=document.createElement('button')
  b.innerHTML='<img src="portraits/'+n+'.png" alt=""><span>'+label+'</span><em></em>'
- b.onclick=()=>{if(socket&&!editing)return;const i=deck.indexOf(id);if(i>=0)deck.splice(i,1);else if(deck.length<4){deck.push(id);selectVoice(n)};draw()}
+ b.onclick=()=>{if(waiting)return;const i=deck.indexOf(id);if(i>=0)deck.splice(i,1);else if(deck.length<4){deck.push(id);selectVoice(n)};draw()}
  $('list').append(b);return b
 })
 function draw(){
  faces.forEach((b,i)=>{const j=deck.indexOf(heroes[i][0]);b.classList.toggle('picked',j>=0);b.setAttribute('aria-pressed',j>=0);b.querySelector('em').textContent=j<0?'':j+1})
- $('join').disabled=!!socket&&!editing||deck.length!==4||!$('nick').validity.valid
- $('join').textContent=deck.length===4?(editing?'편성 저장':'로비 입장'):'편성 '+deck.length+' / 4'
+ $('cancel').hidden=!mine;$('cancel').disabled=waiting
+ $('join').disabled=waiting||deck.length!==4||!$('nick').validity.valid
+ $('join').textContent=deck.length===4?(mine?'편성 저장':'덱 등록'):'편성 '+deck.length+' / 4'
  $('team').textContent=deck.map(id=>heroes.find(h=>h[0]===id)[2]).join(' · ')
 }
-function send(type,id){if(socket?.readyState===1)socket.send(JSON.stringify({type,id,key}))}
-function row(ids){return ids.map(id=>faces[heroes.findIndex(h=>h[0]===id)].innerHTML.replace(/<em>.*?<\/em>/,'')).map(s=>'<div>'+s+'</div>').join('')}
-function leave(){send('leave');key=loaded=null;cancelAnimationFrame(animLoop);bgm('PVPWindowBGM');$('battle').hidden=true;$('lobby').hidden=false}
-$('again').onclick=leave
-function returnToPick(reason){
- const ws=socket
- editing=false;$('nick').disabled=false;socket=null;key=loaded=me=null;clearInterval(heart);cancelAnimationFrame(animLoop)
- if(ws){ws.onopen=ws.onclose=ws.onmessage=null;ws.close()}
- $('pick').hidden=false;$('battle').hidden=$('lobby').hidden=true
- $('people').replaceChildren();$('invite').replaceChildren();$('result')?.remove()
- bgm('PVPWindowBGM');say(reason||'영웅 편성');draw()
+const endpoint='https://crest-four-arena.tower-defense-web.workers.dev/decks'
+async function request(type,params={}){
+ let owner=localStorage.getItem('arenaOwner')
+ if(!owner){owner=crypto.randomUUID();localStorage.setItem('arenaOwner',owner)}
+ const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type,owner,...params}),signal:AbortSignal.timeout(20000)})
+ const data=await r.json()
+ if(!r.ok)throw Error(data.error||'등록 덱을 확인할 수 없습니다.')
+ return data
 }
-$('exit').onclick=()=>send('edit')
-$('change').onclick=()=>send('edit')
-$('disconnect').onclick=()=>returnToPick()
+async function run(job){
+ if(waiting)return
+ waiting=true;draw();$('refresh').disabled=true
+ try{await job()}catch(e){say(e.message)}finally{waiting=false;draw();$('refresh').disabled=false}
+}
+function card(team,own){
+ const row=document.createElement('div');row.className='deckRow'
+ const title=document.createElement('strong');title.textContent=(own?'내 덱 · ':'')+team.name;row.append(title)
+ const group=document.createElement('div')
+ for(const id of team.deck){const pic=new Image();pic.src='portraits/'+code(id)+'.png';pic.alt=pic.title=label(id);group.append(pic)}
+ row.append(group)
+ const btn=document.createElement('button');btn.textContent=own?'다시 편성':'전투하기';btn.className='gold'
+ btn.onclick=own?edit:()=>run(()=>fight(team.id))
+ row.append(btn)
+ if(own){const del=document.createElement('button');del.textContent='등록 해제';del.onclick=()=>{if(!waiting&&confirm('서버에서 내 등록 덱을 삭제할까요?'))run(async()=>display(await request('remove')))};row.append(del)}
+ return row
+}
+function display(state){
+ mine=state.mine
+ if(!mine){$('pick').hidden=false;$('lobby').hidden=true;say('영웅 편성');return}
+ deck=mine.deck.slice();$('nick').value=mine.name
+ $('pick').hidden=true;$('lobby').hidden=false
+ $('mine').replaceChildren(card(mine,true))
+ $('people').replaceChildren(...state.others.map(t=>card(t,false)))
+ $('count').textContent=state.others.length+'팀'
+ if(!state.others.length){const p=document.createElement('p');p.textContent='아직 등록된 상대 덱이 없습니다.';$('people').append(p)}
+ say('등록 덱 대전');window.scrollTo(0,0)
+}
+function refresh(){return run(async()=>{say('등록 덱 불러오는 중');display(await request('list'))})}
+function edit(){if(waiting)return;stopBattle();$('lobby').hidden=true;$('pick').hidden=false;draw();say('영웅 편성');window.scrollTo(0,0)}
 $('nick').oninput=draw
-$('join').onclick=()=>{
- if(editing&&socket?.readyState===1){socket.send(JSON.stringify({type:'deck',deck}));return}
- if(socket)return
- const ws=socket=new WebSocket('wss://crest-four-arena.tower-defense-web.workers.dev/lobby')
- say('연결 중');draw()
- ws.onopen=()=>{ws.send(JSON.stringify({name:$('nick').value.trim(),deck}));heart=setInterval(()=>send('ping'),20000)}
- ws.onclose=e=>{if(socket===ws)returnToPick(e.reason||'로비 연결 종료')}
- ws.onmessage=async e=>{
- const g=JSON.parse(e.data)
- if(g.type==='joined'){me=g.id;$('pick').hidden=true;$('lobby').hidden=false;say('온라인');$('mine').textContent=$('team').textContent;return}
- if(g.type==='saved'){deck=g.deck;editing=false;$('pick').hidden=true;draw();$('mine').textContent=$('team').textContent;say('편성 저장 완료');return}
- if(g.type==='notice')return say(g.text)
+$('join').onclick=()=>run(async()=>{say('저장 중');display(await request('save',{deck,name:$('nick').value.trim()}));bgm('PVPWindowBGM')})
+$('cancel').onclick=refresh
+$('refresh').onclick=refresh
+$('again').onclick=()=>{stopBattle();$('lobby').hidden=false;refresh()}
+$('change').onclick=edit
+function compact(){
+ $('battle').classList.remove('wide');$('full').textContent='전체화면'
+ try{screen.orientation?.unlock?.()}catch{}
+ if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})
+}
+$('full').onclick=async()=>{
+ const el=$('battle')
+ if(el.classList.contains('wide'))return compact()
+ el.classList.add('wide');el.scrollTop=0;$('full').textContent='화면 축소'
+ try{await el.requestFullscreen({navigationUI:'hide'})}catch{}
+ if(el.hidden||!el.classList.contains('wide'))return compact()
+ try{await screen.orientation.lock('landscape')}catch{}
+}
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)compact()})
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('battle').classList.contains('wide'))compact()})
+function stopBattle(){
+ $('shell').classList.remove('finished')
+ key++;clearTimeout(timer);match=null;cancelAnimationFrame(animLoop);compact()
+ $('battle').hidden=true;bgm('PVPWindowBGM')
+}
+async function fight(id){
+ say('전투 준비 중')
+ const {a,b,data}=await request('fight',{id})
+ mine=a;deck=a.deck.slice();$('nick').value=a.name
+ const k=++key
+ await preload([...deck,...b.deck],k)
+ if(key!==k)return
+ match=createBattle(data,deck,b.deck)
+ showTeams({side:0,deck:b.deck,enemy:b.name})
+ bgm('ArenaBattle01BGM');tick(match.packet());$('log').textContent='자동 전투 · AUTO를 눌러 개별 해제'
+ let next=performance.now()+1100
+ function advance(){
+ if(key!==k||!match)return
+ const now=performance.now()
+ while(next<=now&&match.winner==null){match.step();next+=50}
+ tick(match.packet())
+ if(match.winner==null)timer=setTimeout(advance,Math.max(1,next-performance.now()))
+ }
+ timer=setTimeout(advance,1100)
+}
+function createBattle(data,first,second){
+ const heroes=new Map(data.map(h=>[h.id,h]))
+function prepareHero(id,elapsedMs=0){
+ const source=heroes.get(id)
+ if(!source)throw Error('Unknown hero')
+ const {library,weapon,skills}=structuredClone(source)
+ const byId=new Map(library.map(x=>[x.trigger[0],x]))
+ const pending=[],applied=[],stateLimits=new Map(),modifiers=[]
+ const events=new Map()
+ function apply(op){
+  const v=op[11]
+  if(op[3]!==0||op[19]||op[15]||op[27]||!v)return false
+  if(op[13]>0&&elapsedMs>=op[13])return false
+  if(op[2]===224&&v[1]==='MaxStack'){stateLimits.set(v[0],Number(v[2]));return true}
+  if([31,36,39,49,64,67].includes(op[2])&&Number.isFinite(+v[0])){
+   modifiers.push({type:op[2],value:+v[0],duration:op[13]});return true
+  }
+  const dst=byId.get(+v[0]);if(!dst)return false
+  if(op[2]===214&&v[1]==='True'){dst.trigger[13]=false;return true}
+  if(op[2]===191){
+   const action=dst.actions.find(x=>x[1]===+v[1])
+   if(!action?.[30]?.includes(7))return false
+   action[30]=action[30].filter(flag=>flag!==7)
+   return true
+  }
+  if(op[2]===196&&v[2]==='SkillMaxRangeMm'&&+v[1]===0){
+   dst.trigger[39]+=Number(v[3]);return true
+  }
+  if(op[2]!==202&&op[2]!==197)return false
+  const row=dst.actions.find(x=>x[1]===+v[1])
+  const index=op[2]===197?+v[2]:+(v[4]??0)
+  const field=op[2]===197?'Value':v[2]
+  if(field==='SkillTriggerRatio'&&+v[1]===0){dst.trigger[12]=+v[3];return true}
+  if(field==='SkillTriggerValue'&&+v[1]===0&&dst.trigger[11]?.[index]!=null){dst.trigger[11][index]=v[3];return true}
+  if(!row)return false
+  if(field==='Value'||field==='ConditionValue'){
+   const arr=row[field==='Value'?11:20];if(arr?.[index]==null)return false
+   arr[index]=v[3];return true
+  }
+  const pos={DurationMs:13,Width:8,Angle:10}[field]
+  if(pos===undefined)return false
+  row[pos]=+v[3];return true
+ }
+ if(weapon.trigger[10]===1&&weapon.trigger[12]===1000&&!weapon.trigger[13]){
+  for(const op of weapon.actions)(apply(op)?applied:pending).push(op)
+ }
+ for(const skill of [...library,weapon]){
+  const trigger=skill.trigger
+  if(trigger[13]||!trigger[10])continue
+  if(!events.has(trigger[10]))events.set(trigger[10],[])
+  events.get(trigger[10]).push(skill)
+ }
+ return {id,skills,weapon,byId,events,modifiers,stateLimits,applied,pending}
+}
+function prepareTeams(a,b){
+ return [a,b].map(deck=>{
+ if(deck.length!==4||new Set(deck).size!==4)throw Error('Invalid team')
+ return deck.map(id=>prepareHero(id))
+ })
+}
 
- if(g.type==='preload'){
- const k=loaded=key=g.key
- try{await preload(g.ids,k);if(key===k){send('loaded');say('상대방 로딩 대기 중')}}
- catch(error){console.error(error);if(key===k){send('loaded');say('3D 로딩 실패 · 편성 화면으로 진행')}}
- return}
- if(g.type==='paired'&&g.key===key){showTeams(g);bgm('ArenaBattle01BGM');say('전투 중');return}
- if(g.type==='tick'&&g.key===key){tick(g);return}
- if(g.type!=='list')return
- key=g.key
- $('exit').disabled=!['idle','finished'].includes(g.status)
- if(g.status==='editing'){
- if(!editing){editing=true;cancelAnimationFrame(animLoop);bgm('PVPWindowBGM');$('nick').disabled=true;$('battle').hidden=$('lobby').hidden=true;$('pick').hidden=false;draw();say('온라인 · 영웅 편성');window.scrollTo(0,0)}
+// The server clock is in ms. Per-mille values come from SkillTable.
+// Fallbacks for native-only rules: defence curve, range groups, proc limits,
+// mana recovery, match timeout, complex conditions and targeting.
+const clamp=(x,l,h)=>Math.max(l,Math.min(h,x)), num=x=>Number(x)||Number(String(x).match(/-?\d+(?:\.\d+)?/)?.[0])||0
+class Battle{
+ constructor(teams){
+ this.t=0;this.q=[];this.fx=[];this.winner=null
+ this.units=teams.flat().map((h,i)=>{
+ const src=heroes.get(h.id),s=src.stats
+ const a={...h,i,side:i>>2,hp:s[5],max:s[5],atk:s[1],def:[s[7],s[9]],mp:0,auto:true,cd:{},busy:0,next:0,shield:0,shieldEnd:0,mods:[],timers:new Map(),casts:[],combo:0,rank:src.creature[18],magic:src.creature[12]?.includes(2)}
+ for(const m of h.modifiers){if(m.type===31)a.hp=a.max=Math.round(a.hp*(1+m.value/1000));else a.mods.push({type:m.type,v:m.value,end:m.duration||Infinity})}
+ a.active=new Set([...h.skills,...src.creature.slice(49,51).flat().filter(Boolean),h.weapon.effect])
+ for(const x of h.applied)if(x[2]===214)a.active.add(+x[11][0])
+ for(const s of h.events.get(3)||[])a.timers.set(s.trigger[0],num(s.trigger[11]?.[0])||1000)
+ return a})
+ for(const a of this.units){
+ if(a.id===29)this.mod(a,106,140,0,a)
+ if(a.id===20)for(const u of this.allies(a))this.mod(u,39,25,0,a)
+ if(a.id===30)this.mod(a,36,a.def[1]*.1,0,a)
+ this.proc(a,1,null,null)
+ }
+ }
+ mod(u,type,v,ms,a,src=0,max=1){
+ const matching=u.mods.filter(m=>m.type===type&&m.a===a.i&&m.src===src)
+ if(matching.length>=Math.max(1,max))u.mods.splice(u.mods.indexOf(matching[0]),1)
+ u.mods.push({type,v,end:ms?this.t+ms:Infinity,a:a.i,src})
+ }
+ stat(u,...k){return u.mods.reduce((s,m)=>s+(k.includes(m.type)?m.v:0),0)}
+ has(u,...k){return u.mods.some(m=>k.includes(m.type))}
+ allies(a){return this.units.filter(u=>u.hp>0&&a.side===u.side)}
+ targets(a,s,last){
+ const r=s.trigger,k=r[35]
+ if(k===0)return [a]
+ if([1,2,3,4].includes(k)&&last?.hp)return [last]
+ let friend=[5,7,8,10,11,13,14,16,17,19,20,22,23,25,26,28,30,31,33,34].includes(k)
+ let us=this.units.filter(x=>x.hp>0&&(friend?a.side===x.side:a.side!==x.side&&!this.has(x,155)))
+ if([7,10,13,16].includes(k))us=us.filter(x=>x!==a)
+ if([8,9,10].includes(k))us.sort((x,y)=>x.hp/x.max-y.hp/y.max)
+ else if([11,12,13].includes(k)){for(let i=us.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[us[i],us[j]]=[us[j],us[i]]}}
+ else if(k>=14&&k<=16)us.sort((x,y)=>x.rank-y.rank)
+ else if(k>=17&&k<=22)us.sort((x,y)=>y.atk-x.atk)
+ else us.sort((x,y)=>y.rank-x.rank||x.i-y.i)
+ return us.slice(0,r[36]||4)
+ }
+ proc(a,event,target,source){
+ if(!a?.hp)return
+ for(const s of a.events.get(event)||[]){
+ const r=s.trigger,id=r[0]
+ if(!a.active.has(id)||event===1&&id===a.weapon.effect||a.cd[id]>this.t)continue
+ if(event===3){
+ if((a.timers.get(id)||0)>this.t)continue
+ a.timers.set(id,this.t+(num(r[11]?.[1])||1000))
+ }
+ if(event===2&&a.nextProc>this.t)continue
+ if(event===2)a.nextProc=this.t+Math.max(1000,r[19]||0)
+ const mask=r[11]?.[0]
+ if([4,6,7].includes(event)&&mask&&/^\d+(;\d+)*$/.test(mask)&&!mask.split(';').includes(String(source)))continue
+ if(Math.random()*1000>=r[12])continue
+ a.cd[id]=this.t+Math.max(100,r[19])
+ if(id===a.weapon.effect)this.fx.push(['weapon',a.i])
+ this.enqueue(a,s,target,this.t,1,0)
+ }
+ }
+ enqueue(a,s,last,time,depth,slot,speed=1){
+ if(!s||depth>6||this.q.length>650)return
+ const r=s.trigger,ts=this.targets(a,s,last)
+ const marks=r[27]?.length?r[27]:['0']
+ for(const z of marks){
+ const ids=z.match(/\[([^\]]+)\]/)?.[1]?.split(':').map(Number)
+ const when=time+Math.max(0,parseInt(z)||0)/speed
+ let prev=ts
+ for(const op of s.actions){
+ if(ids&&!ids.includes(op[1])||op[30]?.includes(7)||op[18]&&!a.active.has(op[18]))continue
+ if(op[19]===17||op[19]===19&&!a.stacks)continue
+ if(op[19]===4&&Math.random()*1000>num(op[20]?.[0]))continue
+ let group=op[3]===0?[a]:op[3]===3?prev:ts
+ if([12,14,16,22,23,143,144,150].includes(op[2])&&group[0]?.side===a.side){
+ const enemies=this.units.filter(x=>x.side!==a.side&&x.hp>0).sort((x,y)=>y.rank-x.rank)
+ group=op[7]>=4000||op[8]>=3000?enemies:enemies.slice(0,1)
+ }
+ if(op[3]===1&&op[7]>=3000&&ts[0]?.side!==a.side)group=this.units.filter(x=>x.side!==a.side&&x.hp>0)
+ prev=group
+ for(const u of group)this.q.push({when:when+(op[15]?.[0]||0),a,u,op,s,depth,slot})
+ }
+ }
+ if(r[8]&&slot>0&&depth<4)this.enqueue(a,a.byId.get(r[8]),ts[0],time+Math.max(0,r[25]?.[0]||0),depth+1,slot,speed)
+ }
+ cast(a,slot){
+ if(slot>0&&a?.hp&&a.busy>this.t&&slot<=3&&Number.isInteger(slot)&&a.mp>=a.byId.get(a.skills[slot]).trigger[16]&&!(a.cd[a.skills[slot]]>this.t)){a.queued=slot;return true}
+ if(!a||!a.hp||this.winner!=null||slot<0||slot>3||!Number.isInteger(slot)||this.t<a.busy||this.has(a,143,144,145,150)||slot&&this.has(a,146))return false
+ const id=slot?a.skills[slot]:a.combo||a.skills[0],s=a.byId.get(id)
+ if(!s)return false
+ const r=s.trigger,ts=this.targets(a,s)
+ if(!ts.length||this.t<a.cd[id]||r[16]>a.mp)return false
+ a.mp-=r[16];a.cd[id]=this.t+r[19]
+ if(!slot){a.combo=r[8]&&a.byId.has(r[8])?r[8]:0;a.mp=Math.min(6000,a.mp+450)}
+ const speed=slot?1:clamp(1+this.stat(a,106)/1000,.35,3)
+ const parts=[]
+ let step=r,duration=0
+ while(step&&parts.length<5){
+ const len=step[25]?.[0]||0
+ parts.push([step[0],len]);duration+=len
+ step=slot&&step[8]?a.byId.get(step[8])?.trigger:null
+ }
+ a.busy=this.t+(duration||r[23]||100)/speed
+ a.next=a.busy
+ this.fx.push(['cast',a.i,ts[0].i,slot,id,Math.round(a.busy-this.t),speed,parts])
+ this.enqueue(a,s,ts[0],this.t,0,slot,speed)
+ this.proc(a,4,ts[0],id)
+ if(slot)this.proc(a,35,ts[0],id)
+ return true
+ }
+ hit(e){
+ const {a,u,op,s,depth,slot}=e,k=op[2],v=op[11]||[],r=s.trigger
+ if(!u.hp||!a.hp&&!e.periodic)return
+ const n=num(v[0]),dur=op[13],key=r[0]*100+op[1]
+ const power=Math.max(1,a.atk+this.stat(a,42,43,44))*(1+this.stat(a,45,46,47)/1000)
+ if(!e.periodic&&[4,6,22,23].includes(k)&&dur>0){
+ let delay=Math.max(250,op[16]||1000)
+ if(typeof delay!=='number'||!Number.isFinite(delay))delay=1000
+ for(let t=delay;t<=Math.min(dur,30000)&&this.q.length<650;t+=delay)this.q.push({...e,periodic:true,when:this.t+t})
+ }
+ if([2,4,5,6,165].includes(k)){
+ let amount=Math.round((([5,6].includes(k)?u.max:power)*n/1000+num(v[1]))*Math.max(0,1+this.stat(u,49)/1000))
+ if(k===165){u.shield=amount;u.shieldEnd=this.t+dur}
+ else u.hp=clamp(u.hp+amount,0,u.max)
+ this.fx.push(['heal',a.i,u.i,amount,slot,false,false,k===165]);return
+ }
+ if([12,14,16,22,23,222].includes(k)){
+ if(u.side===a.side||this.has(u,155))return
+ const mag=[14,23].includes(k)||k===16&&a.magic
+ const dodge=this.stat(u,73,mag?75:74)-this.stat(a,76)
+ if(!e.periodic&&Math.random()*1000<dodge){this.fx.push(['miss',a.i,u.i]);return}
+ let crit=Math.random()*1000<150+this.stat(a,67,mag?69:68)-this.stat(u,mag?72:71)
+ let raw=power*(n+(k===16?num(v[4])*(a.stacks||0):0))/1000+num(v[1])
+ const def=Math.max(0,(u.def[+mag]+this.stat(u,34,mag?36:35))*(1+this.stat(u,39,mag?41:40)/1000)-this.stat(a,57))
+ const block=Math.random()*1000<this.stat(u,50,mag?52:51)
+ let dmg=Math.max(0,Math.round(raw*1000/(1000+def)*(crit?1.5+this.stat(a,64)/1000:1)*(block?.5:1)*(1+this.stat(u,93,mag?95:94)/1000)*(1+this.t/90000)))
+ if(block)this.proc(u,15,a,r[0])
+ if(!dmg)return
+ const absorbed=Math.min(u.shield,dmg);u.shield-=absorbed;dmg-=absorbed
+ a.damage=(a.damage||0)+Math.min(u.hp,dmg);u.hp=Math.max(0,u.hp-dmg);u.mp=Math.min(6000,u.mp+100)
+ if(k===23)a.stacks=Math.min(a.stateLimits.get('CleoBurn')||10,(a.stacks||0)+1)
+ this.fx.push(['hit',a.i,u.i,dmg,slot,crit,block])
+ if(!e.periodic&&r[0]!==a.weapon.effect&&depth<5){
+ this.proc(a,6,u,r[0]);if(!slot&&r[29])this.proc(a,7,u,r[0]);if(crit)this.proc(a,11,u,r[0])
+ }
+ if(!u.hp){this.fx.push(['dead',u.i]);this.proc(a,16,u,r[0])}
  return
  }
- if(!['paired','finished'].includes(g.status)){bgm('PVPWindowBGM');$('battle').hidden=true;$('lobby').hidden=false}
- $('people').replaceChildren();$('invite').replaceChildren()
- const btn=(el,t,fn)=>{let b=document.createElement('button');b.textContent=t;b.onclick=fn;el.append(b)}
- const prompt=$('invite')
- if(key&&!['paired','finished'].includes(g.status)){
- prompt.textContent=g.status==='received'?g.peer+'님이 전투를 신청했습니다.':g.status==='sent'?g.peer+'님의 응답 대기 중':'양쪽 영웅 로딩 중'
- if(g.status==='received')btn(prompt,'수락',()=>send('accept'))
- btn(prompt,g.status==='received'?'거절':'취소',leave)
+ if(k===188&&a.id===29){this.mod(a,106,n,0,a,key);return}
+ if(k===26){u.mp=clamp(u.mp+n,0,6000);return}
+ if([203,205].includes(k)){this.enqueue(a,a.byId.get(n),u,this.t,depth+1,slot);return}
+ if(k===214){if(v[1]==='True')a.active.add(n);else a.active.delete(n);return}
+ if(k===183){if(a.cd[n]>this.t)a.cd[n]+=Math.round((a.cd[n]-this.t)*num(v[1])/1000);return}
+ if(k===159||k===160){u.mods=u.mods.filter(m=>k===159?m.a===undefined||this.units[m.a].side===u.side:m.a===undefined||this.units[m.a].side!==u.side);return}
+ if([141,142,143,144,145,146,148,150].includes(k)&&(this.has(u,138)||Math.random()*1000<this.stat(u,61))){this.fx.push(['resist',a.i,u.i]);return}
+ if(k>=31&&k<=155&&!([141,142].includes(k)))this.mod(u,k,n,dur,a,key,op[26])
  }
- for(const u of g.users){
- const r=document.createElement('div');r.className='bar person'
- r.textContent=u.name+(u.id===me?' (나)':'')
- const state=document.createElement('span');state.textContent=({idle:'대기 중',editing:'편성 중',paired:'전투 중',finished:'전투 종료',sent:'신청 중',received:'응답 중',loading:'로딩 중'})[u.status]
- r.append(state)
- if(!key&&u.status==='idle'&&u.id!==me)btn(r,'전투 신청',()=>{say('온라인');send('invite',u.id)})
- $('people').append(r)
+ step(){
+ if(this.winner!=null)return
+ this.t+=50
+ for(const a of this.units){
+ if(!a.hp)continue
+ a.mods=a.mods.filter(m=>m.end>this.t)
+ if(this.t>=a.shieldEnd)a.shield=0
+ if(this.t%100===0)a.mp=clamp(a.mp+Math.round((25+this.stat(a,125)/10)*(1+this.stat(a,126)/1000)),0,6000)
+ this.proc(a,2);this.proc(a,3)
+ if(this.t>=a.next){if(a.queued&&this.cast(a,a.queued))a.queued=0;else if(!a.auto||![3,2,1].some(slot=>this.cast(a,slot)))this.cast(a,0)}
  }
-
+ let todo=this.q.filter(e=>e.when<=this.t);this.q=this.q.filter(e=>e.when>this.t)
+ todo.sort((a,b)=>a.when-b.when)
+ for(const e of todo)this.hit(e)
+ const score=[0,1].map(side=>this.units.filter(a=>a.side===side&&a.hp>0).reduce((v,a)=>v+10+a.hp/a.max,0))
+ if(!score[0]||!score[1]||this.t>=90000)this.winner=score[0]===score[1]?-1:+(score[1]>score[0])
+ }
+ packet(){
+ return {type:'tick',t:this.t,win:this.winner,events:this.fx.splice(0),units:this.units.map(a=>({id:a.id,auto:!!a.auto,dps:Math.round((a.damage||0)*1000/Math.max(1000,this.t)),hp:a.hp,max:a.max,mp:a.mp,shield:a.shield,queued:a.queued||0,busy:a.busy>this.t||this.has(a,143,144,145,150),skills:a.skills.slice(1,4).map(id=>[a.byId.get(id).trigger[16],Math.max(0,(a.cd[id]||0)-this.t)])}))}
  }
 }
 
+ return new Battle(prepareTeams(first,second))
+}
 // Runtime for the original bone matrices sampled by ArenaBuild.WebModels.
 const scene=$('game'),gl=scene.getContext('webgl2',{alpha:true,antialias:true})
 let program,boneTex,actors=[],frames=[],battleState,side=0,animLoop,matchKey,assets=new Map()
@@ -267,20 +533,26 @@ function cue(kind,a,type){
  if(file)playCue(file)
 }
 function showTeams(g){
- $('change').hidden=true
+ $('change').hidden=false
  side=g.side;const ids=side?[...g.deck,...deck]:[...deck,...g.deck]
  $('other').textContent=g.enemy;$('my').textContent=$('nick').value
- $('battle').hidden=false;$('lobby').hidden=true;$('again').textContent='로비 복귀'
+ $('battle').hidden=false;$('lobby').hidden=true;$('again').textContent='대기실'
  $('log').textContent='';$('clock').textContent='1:30'
- $('result')?.remove();$('panel').hidden=false;$('panel').style.display=''
- $('panel').replaceChildren();$('damage').textContent='DPS'
+ $('shell').classList.remove('finished');$('battle').scrollTop=0;$('result')?.remove();$('panel').hidden=false;$('panel').style.display=''
+ $('panel').replaceChildren();$('damage').innerHTML='<b>DPS</b>'
  startScene(ids)
  for(let j=side*4;j<side*4+4;j++){
  const id=ids[j],item=document.createElement('div');item.className='fighter';item.id='f'+j
  const row=document.createElement('div');row.textContent=label(id);const d=document.createElement('span');d.id='d'+j;row.append(d);$('damage').append(row)
  item.innerHTML='<img src="battle/p'+id+'.png" alt=""><button class="auto on" aria-label="'+label(id)+' 자동 스킬"></button><div class="vitals"><u></u><u></u></div>'
  const auto=item.querySelector('button')
- const command=data=>{if(socket?.readyState===1)socket.send(JSON.stringify({...data,unit:j%4,key}))}
+ const command=data=>{
+ if(!match||match.winner!=null)return
+ const unit=match.units[j]
+ if(data.type==='auto')unit.auto=data.on
+ else if(match.t>0)match.cast(unit,data.slot)
+ tick(match.packet())
+ }
  auto.onclick=()=>command({type:'auto',on:!auto.classList.contains('on')})
  for(let slot=1;slot<=3;slot++){
  const button=document.createElement('button');button.className='skill';button.disabled=true
@@ -381,7 +653,7 @@ function tick(g){
  }else if(type==='dead'){a.time=now;a.clip=6;cue('Voice',a,'Dead1')}
  }
  if(g.win!=null){
- $('change').hidden=false;$('panel').style.display='none'
+ $('change').hidden=false;$('shell').classList.add('finished')
  music.pause();music.dataset.track=''
  if(g.win!==-1){
  const won=g.win===side,track=won?'Victory':'Lose'
@@ -399,4 +671,4 @@ function tick(g){
  }
 }
 
-draw()
+draw();refresh()
