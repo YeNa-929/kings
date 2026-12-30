@@ -433,9 +433,9 @@ class Battle{
  for(const e of todo){
  const i=this.fx.length
  this.hit(e)
- for(let j=i;j<this.fx.length;j++)this.fx[j].at=e.when
+ for(let j=i;j<this.fx.length;j++)this.fx[j].eventMs=e.when
  }
- for(let i=firstEvent;i<this.fx.length;i++)this.fx[i].at??=this.t
+ for(let i=firstEvent;i<this.fx.length;i++)this.fx[i].eventMs??=this.t
  const score=[0,1].map(side=>this.units.filter(a=>a.side===side&&a.hp>0).reduce((v,a)=>v+10+a.hp/a.max,0))
  if(!score[0]||!score[1]||this.t>=90000)this.winner=score[0]===score[1]?-1:+(score[1]>score[0])
  }
@@ -905,7 +905,7 @@ function tick(g){
  }
  for(const event of g.events){
  const [type,i,j,value,slot,critical,block,shield]=event
- const stamp=g.epoch!=null&&event.at!=null?g.epoch+event.at:now
+ const stamp=g.epoch!=null&&Number.isFinite(event.eventMs)?g.epoch+event.eventMs:now
  const a=actors[i],target=actors[j]
  if(type==='cast'){
  a.time=stamp;a.clip=value+1;a.target=j;a.duration=critical||900;a.speed=Number(block)||1;a.track=actionTrack(a,value,slot,Array.isArray(shield)?shield:[])
