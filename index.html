@@ -117,6 +117,7 @@ body:has(#battle:not([hidden])){overflow:hidden;background:black}
  #battle:not(.wide) #result{width:34%!important}
 }
 @media(max-width:400px){#nick{width:40%;padding:10px 2px}#join{padding:11px 8px}}
+.deckRow .record{display:block;color:#f2cf92;font-size:13px;line-height:1.6;font-weight:500;margin-top:4px;font-variant-numeric:tabular-nums;white-space:nowrap}
 </style>
 <header><strong>4 × 4　결투장</strong><span role="status" id="msg">영웅 편성</span></header>
 <section id="pick"><h1>출전할 영웅 4명을 선택하세요</h1><p>닉네임과 편성은 공개됩니다. 이 브라우저에서 수정할 수 있습니다.</p>
@@ -127,4 +128,4 @@ body:has(#battle:not([hidden])){overflow:hidden;background:black}
 <canvas id="game" width="1440" height="640"></canvas>
 <div id="score"><div class="total"><i><u></u></i><span></span><strong id="other"></strong></div><b id="clock"></b><div class="total"><i><u></u></i><span></span><strong id="my"></strong></div></div>
 </div><div id="damage"></div><div id="panel"></div><div id="log"></div><nav id="tools"><button id="again">대기실</button><button hidden id="change">다시 편성</button><button id="full">전체화면</button></nav></div></section><footer>원본 에셋 기반 4대4 웹 전투 · 일부 스킬과 전투 판정은 근사 구현입니다.</footer>
-<script src="app.js?v=10"></script></html>
+<script src="app.js?v=11"></script></html>

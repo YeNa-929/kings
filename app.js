@@ -54,7 +54,9 @@ async function run(job){
 }
 function card(team,own){
  const row=document.createElement('div');row.className='deckRow'
- const title=document.createElement('strong');title.textContent=(own?'내 덱 · ':'')+team.name;row.append(title)
+ const title=document.createElement('strong');title.textContent=(own?'내 덱 · ':'')+team.name;const record=document.createElement('small')
+ record.className='record';record.textContent='방어 '+team.wins+'승 '+team.losses+'패'
+ title.append(record);row.append(title)
  const group=document.createElement('div')
  for(const id of team.deck){const pic=new Image();pic.src='portraits/'+code(id)+'.png';pic.alt=pic.title=label(id);group.append(pic)}
  row.append(group)
@@ -75,10 +77,10 @@ function display(state){
  if(!state.others.length){const p=document.createElement('p');p.textContent='아직 등록된 상대 덱이 없습니다.';$('people').append(p)}
  say('등록 덱 대전');window.scrollTo(0,0)
 }
-function refresh(){return run(async()=>{say('등록 덱 불러오는 중');display(await request('list'))})}
+function refresh(){return run(async()=>{say('등록 덱 불러오는 중');await saving;display(await request('list'))})}
 function edit(){if(waiting)return;stopBattle();$('lobby').hidden=true;$('pick').hidden=false;draw();say('영웅 편성');window.scrollTo(0,0)}
 $('nick').oninput=draw
-$('join').onclick=()=>run(async()=>{say('저장 중');display(await request('save',{deck,name:$('nick').value.trim()}));bgm('PVPWindowBGM')})
+$('join').onclick=()=>run(async()=>{say('저장 중');await saving;display(await request('save',{deck,name:$('nick').value.trim()}));bgm('PVPWindowBGM')})
 $('cancel').onclick=refresh
 $('refresh').onclick=refresh
 $('again').onclick=()=>{stopBattle();$('lobby').hidden=false;refresh()}
@@ -103,14 +105,30 @@ function stopBattle(){
  key++;clearTimeout(timer);match=null;cancelAnimationFrame(animLoop);compact()
  $('battle').hidden=true;bgm('PVPWindowBGM')
 }
+let saving=Promise.resolve()
+async function report(fightId,battle,k){
+ const payload=JSON.stringify({type:'finish',owner:localStorage.getItem('arenaOwner'),fightId,moves:battle.moves,time:battle.t})
+ for(let attempt=0;attempt<2;attempt++){
+ try{
+ const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:payload,keepalive:true,signal:AbortSignal.timeout(10000)})
+ if(res.ok&&(await res.json()).winner===battle.winner){
+ if(k===key&&battle.winner!==-1)$('log').textContent+=' · 상대 덱 '+(battle.winner===1?'1승':'1패')
+ return
+ }
+ }catch{}
+ }
+ if(k===key)$('log').textContent+=' · 전적 저장 실패'
+ else say('전적 저장 실패')
+}
 async function fight(id){
  say('전투 준비 중')
- const {a,b,data}=await request('fight',{id})
+ const {a,b,data,fightId,seed}=await request('fight',{id})
  mine=a;deck=a.deck.slice();$('nick').value=a.name
  const k=++key
  await preload([...deck,...b.deck],k)
  if(key!==k)return
- match=createBattle(data,deck,b.deck)
+ match=createBattle(data,deck,b.deck,seed)
+ match.moves=[]
  showTeams({side:0,deck:b.deck,enemy:b.name})
  bgm('ArenaBattle01BGM');tick(match.packet());$('log').textContent='자동 전투 · AUTO를 눌러 개별 해제'
  let next=performance.now()+1100
@@ -119,11 +137,18 @@ async function fight(id){
  const now=performance.now()
  while(next<=now&&match.winner==null){match.step();next+=50}
  tick(match.packet())
- if(match.winner==null)timer=setTimeout(advance,Math.max(1,next-performance.now()))
+ if(match.winner!==null)saving=report(fightId,match,k)
+ else timer=setTimeout(advance,Math.max(1,next-performance.now()))
  }
  timer=setTimeout(advance,1100)
 }
-function createBattle(data,first,second){
+
+function createBattle(data,first,second,seed){
+ // Use the same random sequence for browser combat and server replay.
+ function roll(){
+ seed=(Math.imul(seed,1664525)+1013904223)>>>0
+ return seed/4294967296
+ }
  const heroes=new Map(data.map(h=>[h.id,h]))
 function prepareHero(id,elapsedMs=0){
  const source=heroes.get(id)
@@ -222,7 +247,7 @@ class Battle{
  let us=this.units.filter(x=>x.hp>0&&(friend?a.side===x.side:a.side!==x.side&&!this.has(x,155)))
  if([7,10,13,16].includes(k))us=us.filter(x=>x!==a)
  if([8,9,10].includes(k))us.sort((x,y)=>x.hp/x.max-y.hp/y.max)
- else if([11,12,13].includes(k)){for(let i=us.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[us[i],us[j]]=[us[j],us[i]]}}
+ else if([11,12,13].includes(k)){for(let i=us.length-1;i>0;i--){let j=Math.floor(roll()*(i+1));[us[i],us[j]]=[us[j],us[i]]}}
  else if(k>=14&&k<=16)us.sort((x,y)=>x.rank-y.rank)
  else if(k>=17&&k<=22)us.sort((x,y)=>y.atk-x.atk)
  else us.sort((x,y)=>y.rank-x.rank||x.i-y.i)
@@ -241,7 +266,7 @@ class Battle{
  if(event===2)a.nextProc=this.t+Math.max(1000,r[19]||0)
  const mask=r[11]?.[0]
  if([4,6,7].includes(event)&&mask&&/^\d+(;\d+)*$/.test(mask)&&!mask.split(';').includes(String(source)))continue
- if(Math.random()*1000>=r[12])continue
+ if(roll()*1000>=r[12])continue
  a.cd[id]=this.t+Math.max(100,r[19])
  if(id===a.weapon.effect)this.fx.push(['weapon',a.i])
  this.enqueue(a,s,target,this.t,1,0)
@@ -258,7 +283,7 @@ class Battle{
  for(const op of s.actions){
  if(ids&&!ids.includes(op[1])||op[30]?.includes(7)||op[18]&&!a.active.has(op[18]))continue
  if(op[19]===17||op[19]===19&&!a.stacks)continue
- if(op[19]===4&&Math.random()*1000>num(op[20]?.[0]))continue
+ if(op[19]===4&&roll()*1000>num(op[20]?.[0]))continue
  let group=op[3]===0?[a]:op[3]===3?prev:ts
  if([12,14,16,22,23,143,144,150].includes(op[2])&&group[0]?.side===a.side){
  const enemies=this.units.filter(x=>x.side!==a.side&&x.hp>0).sort((x,y)=>y.rank-x.rank)
@@ -316,11 +341,11 @@ class Battle{
  if(u.side===a.side||this.has(u,155))return
  const mag=[14,23].includes(k)||k===16&&a.magic
  const dodge=this.stat(u,73,mag?75:74)-this.stat(a,76)
- if(!e.periodic&&Math.random()*1000<dodge){this.fx.push(['miss',a.i,u.i]);return}
- let crit=Math.random()*1000<150+this.stat(a,67,mag?69:68)-this.stat(u,mag?72:71)
+ if(!e.periodic&&roll()*1000<dodge){this.fx.push(['miss',a.i,u.i]);return}
+ let crit=roll()*1000<150+this.stat(a,67,mag?69:68)-this.stat(u,mag?72:71)
  let raw=power*(n+(k===16?num(v[4])*(a.stacks||0):0))/1000+num(v[1])
  const def=Math.max(0,(u.def[+mag]+this.stat(u,34,mag?36:35))*(1+this.stat(u,39,mag?41:40)/1000)-this.stat(a,57))
- const block=Math.random()*1000<this.stat(u,50,mag?52:51)
+ const block=roll()*1000<this.stat(u,50,mag?52:51)
  let dmg=Math.max(0,Math.round(raw*1000/(1000+def)*(crit?1.5+this.stat(a,64)/1000:1)*(block?.5:1)*(1+this.stat(u,93,mag?95:94)/1000)*(1+this.t/90000)))
  if(block)this.proc(u,15,a,r[0])
  if(!dmg)return
@@ -340,7 +365,7 @@ class Battle{
  if(k===214){if(v[1]==='True')a.active.add(n);else a.active.delete(n);return}
  if(k===183){if(a.cd[n]>this.t)a.cd[n]+=Math.round((a.cd[n]-this.t)*num(v[1])/1000);return}
  if(k===159||k===160){u.mods=u.mods.filter(m=>k===159?m.a===undefined||this.units[m.a].side===u.side:m.a===undefined||this.units[m.a].side!==u.side);return}
- if([141,142,143,144,145,146,148,150].includes(k)&&(this.has(u,138)||Math.random()*1000<this.stat(u,61))){this.fx.push(['resist',a.i,u.i]);return}
+ if([141,142,143,144,145,146,148,150].includes(k)&&(this.has(u,138)||roll()*1000<this.stat(u,61))){this.fx.push(['resist',a.i,u.i]);return}
  if(k>=31&&k<=155&&!([141,142].includes(k)))this.mod(u,k,n,dur,a,key,op[26])
  }
  step(){
@@ -367,6 +392,7 @@ class Battle{
 
  return new Battle(prepareTeams(first,second))
 }
+
 // Runtime for the original bone matrices sampled by ArenaBuild.WebModels.
 const scene=$('game'),gl=scene.getContext('webgl2',{alpha:true,antialias:true})
 let program,boneTex,actors=[],frames=[],battleState,side=0,animLoop,matchKey,assets=new Map()
@@ -549,6 +575,7 @@ function showTeams(g){
  const command=data=>{
  if(!match||match.winner!=null)return
  const unit=match.units[j]
+ if(data.type==='auto'||match.t>0)match.moves.push([match.t,j,data.type==='auto'?data.on:data.slot])
  if(data.type==='auto')unit.auto=data.on
  else if(match.t>0)match.cast(unit,data.slot)
  tick(match.packet())
