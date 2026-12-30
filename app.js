@@ -1,7 +1,7 @@
-const heroes=[[1,"Kasel","카셀"],[2,"Frey","프레이"],[3,"Cleo","클레오"],[4,"Roi","로이"],[5,"Gau","가우"],[7,"Lakrak","라크락"],[8,"Kaulah","카울라"],[9,"Epis","에피스"],[10,"Selene","셀레네"],[11,"Maria","마리아"],[12,"Miruru","미르르"],[13,"Lorraine","로레인"],[15,"Clause","클라우스"],[16,"Rephy","레피"],[17,"Dimael","디마엘"],[18,"Reina","레이나"],[20,"Demia","데미아"],[21,"Naila","네일라"],[22,"Rodina","로지나"],[23,"Morrah","모라"],[24,"Baudouin","보두앵"],[25,"Jane","제인"],[27,"Leo","레오"],[29,"Luna","루나"],[30,"Ell","라이아스"],[31,"Arch","아르크"],[34,"Annette","아네트"],[44,"Priscilla","프리실라"],[63,"Sonia","소니아"],[65,"Mirianne","미리안느"],[71,"Kirze","키르제"]]
+const heroes=[[1,"Kasel","카셀"],[2,"Frey","프레이"],[3,"Cleo","클레오"],[4,"Roi","로이"],[5,"Gau","가우"],[7,"Lakrak","라크락"],[8,"Kaulah","카울라"],[9,"Epis","에피스"],[10,"Selene","셀레네"],[11,"Maria","마리아"],[12,"Miruru","미르르"],[13,"Lorraine","로레인"],[15,"Clause","클라우스"],[16,"Rephy","레피"],[17,"Dimael","디마엘"],[18,"Reina","레이나"],[20,"Demia","데미아"],[21,"Naila","네일라"],[22,"Rodina","로지나"],[23,"Morrah","모라"],[24,"Baudouin","보두앵"],[25,"Jane","제인"],[27,"Leo","레오"],[29,"Luna","루나"],[30,"Ell","라이아스"],[31,"Arch","아르크"],[34,"Annette","아네트"],[44,"Priscilla","프리실라"],[63,"Sonia","소니아"],[65,"Mirianne","미리안느"],[71,"Kirze","키르제"],[85,"FallenFrey","타락 프레이"],[83,"ClauseTraitor","반역자 클라우스"],[6,"Phillop","필롭"],[75,"Dakaris","다카리스"]]
 const $=id=>document.getElementById(id),say=t=>$('msg').textContent=t
 let deck=[],key=0,match,timer,mine,waiting=false
-const audioFiles=fetch('audio/events.json').then(r=>r.json()).catch(()=>({}))
+const audioFiles=fetch('audio/events.json?v=15').then(r=>r.json()).catch(()=>({}))
 const music=new Audio(),voice=new Audio()
 music.loop=true
 const endCue=new Audio()
@@ -14,6 +14,7 @@ function bgm(track){
 function selectVoice(name){
  bgm('PVPWindowBGM')
  voice.pause()
+ if(['FallenFrey','Phillop','Dakaris'].includes(name))return
  voice.src='audio/Select.Hero.'+name+'.wav'
  voice.play().catch(()=>{})
 }
@@ -162,7 +163,7 @@ function prepareHero(id,elapsedMs=0){
   if(op[3]!==0||op[19]||op[15]||op[27]||!v)return false
   if(op[13]>0&&elapsedMs>=op[13])return false
   if(op[2]===224&&v[1]==='MaxStack'){stateLimits.set(v[0],Number(v[2]));return true}
-  if([31,36,39,49,64,67].includes(op[2])&&Number.isFinite(+v[0])){
+  if([31,36,39,49,57,61,64,67,108].includes(op[2])&&Number.isFinite(+v[0])){
    modifiers.push({type:op[2],value:+v[0],duration:op[13]});return true
   }
   const dst=byId.get(+v[0]);if(!dst)return false
@@ -173,6 +174,7 @@ function prepareHero(id,elapsedMs=0){
    action[30]=action[30].filter(flag=>flag!==7)
    return true
   }
+  if(op[2]===196&&v[2]==='SkillReqHpRatio'){dst.trigger[17]=+v[3];return true}
   if(op[2]===196&&v[2]==='SkillMaxRangeMm'&&+v[1]===0){
    dst.trigger[39]+=Number(v[3]);return true
   }
@@ -247,6 +249,7 @@ class Battle{
  allies(a){return this.units.filter(u=>u.hp>0&&a.side===u.side)}
  targets(a,s,last){
  const r=s.trigger,k=r[35]
+ if(r[0]===90000850)return this.allies(a).filter(x=>x.hp).sort((x,y)=>(y.damage||0)-(x.damage||0)).slice(0,r[36])
  if(k===0)return [a]
  if([1,2,3,4].includes(k)&&last?.hp)return [last]
  let friend=[5,7,8,10,11,13,14,16,17,19,20,22,23,25,26,28,30,31,33,34].includes(k)
@@ -309,6 +312,7 @@ class Battle{
  if(!s)return false
  const r=s.trigger,ts=this.targets(a,s)
  if(!ts.length||this.t<a.cd[id]||r[16]>a.mp)return false
+ if(slot&&a.id===83&&r[17])a.hp=Math.max(1,a.hp-Math.floor(a.hp*r[17]/1000))
  a.mp-=r[16];a.cd[id]=this.t+r[19]
  if(!slot){a.combo=r[8]&&a.byId.has(r[8])?r[8]:0;a.mp=Math.min(6000,a.mp+450)}
  const speed=slot?1:clamp(1+this.stat(a,106)/1000,.35,3)
@@ -330,6 +334,7 @@ class Battle{
  hit(e){
  const {a,u,op,s,depth,slot}=e,k=op[2],v=op[11]||[],r=s.trigger
  if(!u.hp||!a.hp&&!e.periodic)return
+ if(r[0]===90000850&&op[19]===28)return
  const n=num(v[0]),dur=op[13],key=r[0]*100+op[1]
  const power=Math.max(1,a.atk+this.stat(a,42,43,44))*(1+this.stat(a,45,46,47)/1000)
  if(!e.periodic&&[4,6,22,23].includes(k)&&dur>0){
@@ -368,12 +373,14 @@ class Battle{
   else if(pierce)def*=1-clamp(num(pierce[11][3])/1000,0,1)
   raw*=(1000+original)/(1000+enhanced)
  }
+ raw*=Math.max(0,1-this.stat(u,108)/1000)*(1+this.stat(a,133)/1000)
  const block=roll()*1000<this.stat(u,50,mag?52:51)
  let dmg=Math.max(0,Math.round(raw*1000/(1000+def)*(crit?1.5+this.stat(a,64)/1000:1)*(block?.5:1)*(1+this.stat(u,93,mag?95:94)/1000)*(1+this.t/90000)))
  if(block)this.proc(u,15,a,r[0])
  if(!dmg)return
  const absorbed=Math.min(u.shield,dmg);u.shield-=absorbed;dmg-=absorbed
  a.damage=(a.damage||0)+Math.min(u.hp,dmg);u.hp=Math.max(0,u.hp-dmg);u.mp=Math.min(6000,u.mp+100)
+ if(dmg&&u.hp&&u.id===6)this.proc(u,8,a,r[0])
  if(k===23)a.stacks=Math.min(a.stateLimits.get('CleoBurn')||10,(a.stacks||0)+1)
  this.fx.push(['hit',a.i,u.i,dmg,slot,crit,block])
  if(!e.periodic&&r[0]!==a.weapon.effect&&depth<5){
@@ -387,9 +394,9 @@ class Battle{
  if([203,205].includes(k)){this.enqueue(a,a.byId.get(n),u,this.t,depth+1,slot);return}
  if(k===214){if(v[1]==='True')a.active.add(n);else a.active.delete(n);return}
  if(k===183){if(a.cd[n]>this.t)a.cd[n]+=Math.round((a.cd[n]-this.t)*num(v[1])/1000);return}
- if(k===159||k===160){u.mods=u.mods.filter(m=>k===159?m.a===undefined||this.units[m.a].side===u.side:m.a===undefined||this.units[m.a].side!==u.side);return}
+ if(k===159||k===160){u.mods=u.mods.filter(m=>m.src===834601||(k===159?m.a===undefined||this.units[m.a].side===u.side:m.a===undefined||this.units[m.a].side!==u.side));return}
  if([141,142,143,144,145,146,148,150].includes(k)&&(this.has(u,138)||roll()*1000<this.stat(u,61))){this.fx.push(['resist',a.i,u.i]);return}
- if(k>=31&&k<=155&&!([141,142].includes(k)))this.mod(u,k,n,dur,a,key,op[26])
+ if(k>=31&&k<=155&&!([141,142].includes(k)))this.mod(u,k,n,dur,a,key,r[0]===645?100:r[0]===8346?+a.weapon.trigger[6][4]:op[26])
  }
  step(){
  if(this.winner!=null)return
@@ -479,21 +486,18 @@ const code=id=>heroes.find(x=>x[0]===id)[1],label=id=>heroes.find(x=>x[0]===id)[
 async function preload(ids,k){
  if(!gl)return
  if(!program)initGL()
+ for(const [n,m] of fxCache)if(!ids.map(code).includes(n)){m.textures.forEach(t=>fg.deleteTexture(t));fxCache.delete(n)}
  for(const [n,m] of assets)if(!ids.map(code).includes(n)){m.dispose();assets.delete(n)}
  const list=[...new Set(ids.map(code))].filter(n=>!assets.has(n))
  let done=0
  async function task(){while(list.length&&key===k){
- const n=list.pop(),m=await model(n);if(key!==k){m.dispose();return}
- for(let slot=0;slot<=3;slot++){
- const stem=n+slot
- if(slot&&stem!=='Jane3')new Image().src='battle/fx'+stem+'.jpg?v=7'
- if(sheets['hit'+stem])new Image().src='battle/hit'+stem+'.jpg?v=7'
- }
+ const n=list.pop(),[m]=await Promise.all([model(n),loadEffects(n,k)])
+ if(key!==k){m.dispose();return}
  assets.set(n,m);say('영웅 로딩 '+(++done)+' / '+new Set(ids).size)
  }}
  await Promise.all([task(),task(),task()])
 }
-const ranks={"1":30,"2":10,"3":20,"4":30,"5":30,"7":20,"8":10,"9":30,"10":10,"11":20,"12":20,"13":20,"15":30,"16":10,"17":10,"18":30,"20":30,"21":30,"22":10,"23":30,"24":20,"25":30,"27":10,"29":10,"30":10,"31":10,"34":20,"44":30,"63":30,"65":20,"71":30}
+const ranks={"1":30,"2":10,"3":20,"4":30,"5":30,"7":20,"8":10,"9":30,"10":10,"11":20,"12":20,"13":20,"15":30,"16":10,"17":10,"18":30,"20":30,"21":30,"22":10,"23":30,"24":20,"25":30,"27":10,"29":10,"30":10,"31":10,"34":20,"44":30,"63":30,"65":20,"71":30,"85":10,"83":30,"6":30,"75":10}
 function actionTrack(a,slot,id,parts){
  const m=a.m?.byName
  if(!m)return []
@@ -501,6 +505,24 @@ function actionTrack(a,slot,id,parts){
  const tag='Skill'+slot
  // Compound clips are kept separate and use the asset's frame rate.
  const sequence=names=>names.map(n=>m.get(n)).filter(Boolean)
+ const aliases={110:'Skill1',140:'Attack3',130:'Skill2',440:'Attack3',520:'Attack2',510:'Skill1',530:'Skill2',730:'Attack3',820:'Attack2',830:'Skill2',940:'Attack3',930:'Skill2',1040:'Attack3',1030:'Skill2',1220:'Attack2',1230:'Skill1',1530:'Attack2',1520:'Skill2',1510:'Skill1'}
+ if(aliases[id]&&m.has(aliases[id]))return sequence([aliases[id]])
+ if(id===7530&&parts.length>1)return sequence(['Skill3','Skill3'])
+ if(id===620)return sequence(['Attack3'])
+ if(id===630)return sequence(['Skill2'])
+ if(id===8530||id===8330||id===2230||id===2210){
+ const first=m.get(tag+'-1'),last=m.get(tag+'-3')
+ const loop=sequence(id!==8330?[tag+'-2']:['Skill3-2-1','Skill3-2-2','Skill3-2-3'])
+ if(first&&last&&loop.length){
+ const out=[first]
+ let left=a.duration*a.speed-first.len-last.len
+ for(let j=0;left>0&&j<48;j++){
+ const c=loop[j%loop.length]
+ out.push({...c,len:Math.min(left,c.len),repeat:true});left-=c.len
+ }
+ return [...out,last]
+ }
+ }
  if(id===2030)return sequence(['Skill3A','Skill3B','Skill3C'])
  if(id===2110)return sequence(['Skill1-a','Skill1-b'])
  if(id===430)return sequence(parts.map((_,i)=>'Skill2-'+(i+1)))
@@ -513,10 +535,12 @@ function actionTrack(a,slot,id,parts){
  if(matched.length===1&&(!m.has(tag)||Math.abs(m.get(tag).len-a.duration)>101))return matched
  return sequence([tag])
 }
+
 function startScene(ids){
  cancelAnimationFrame(animLoop)
+ playing.length=0
  let prev=performance.now()
- document.querySelectorAll('.hp,.amount,.burst').forEach(el=>el.remove())
+ document.querySelectorAll('.hp,.amount').forEach(el=>el.remove())
  actors=ids.map((id,i)=>{const own=(i>>2)===side,dir=own?1:-1
  const rank=ranks[id],melee=rank===30
  const team=ids.slice((i>>2)*4,(i>>2)*4+4),row=team.filter(v=>ranks[v]===rank)
@@ -535,12 +559,30 @@ function startScene(ids){
  if(!a.m)continue
  const {clips,bones,draws}=a.m
  const t=actors[a.target],enemy=t&&t.dir!==a.dir&&t.clip!==6
- let x=a.home
- if(a.melee&&enemy&&!t.melee)x=t.x-a.dir*.217
- else if(a.melee&&!enemy&&a.target!=null)x=a.x
- const dy=(enemy&&a.melee&&!t.melee?t.lane*.74+a.lane*.26:a.lane)-a.y,dx=x-a.x,run=a.clip<6&&Math.hypot(dx,dy)>.018
- if(run)a.y+=Math.sign(dy)*Math.min(Math.abs(dy),dt*.0012)
- if(run)a.x+=Math.sign(dx)*Math.min(Math.abs(dx),dt*.00114)
+ let run=false
+ const live=a.clip<6
+ if(live&&a.travel?.length&&a.travel[0].at<=now){
+ const m=a.travel.shift()
+ if(enemy){
+ const face=Math.sign(t.x-a.x)||a.dir
+ const to=m.relative?a.x+face*m.dist:t.x-face*m.dist
+ a.move={...m,x:a.x,y:a.y,end:Math.max(-.88,Math.min(.88,to)),lane:m.relative?a.y:t.y+(a.lane-t.y)*.34}
+ }
+ }
+ if(live&&a.move){
+ const m=a.move,p=Math.min(1,(now-m.at)/m.duration)
+ a.x=m.x+(m.end-m.x)*p;a.y=m.y+(m.lane-m.y)*p
+ if(p>=1)a.move=null
+ }else if(live&&(!a.entered||a.melee&&enemy&&a.clip<=1)){
+ const dx=!a.entered?a.home-a.x:t.x-a.x,dy=!a.entered?0:t.y-a.y
+ const dist=Math.hypot(dx,dy*.45)
+ const gap=a.entered?.195:0
+ if(dist>gap+.006){
+ const step=Math.min(dt*.00114,dist-gap)/dist
+ a.x+=dx*step;a.y+=dy*step;run=true
+ }else a.entered=true
+ }
+ if(enemy&&Math.abs(t.x-a.x)>.04)a.face=Math.sign(t.x-a.x)
  a.bar.style.left=(50+a.x*50)+'%';a.bar.style.top=(26-a.y*40)+'%'
  let elapsed=Math.max(0,now-a.time)
  if(a.clip>0&&a.clip<6&&elapsed>=a.duration)a.clip=0
@@ -558,16 +600,25 @@ function startScene(ids){
  if(a.lastK!==clip){a.lastK=clip;a.change=now}
  const phase=clip===clips[0]||k===8?((now-a.change)%clip.len)/clip.len:Math.min(1,pos/clip.len)
  const f=phase*(clip.count-1),size=bones*12,idx=Math.floor(f)*size,end=Math.min(idx+size,clip.values.length-size)
+ const hand=fxCache.get(code(a.id))?.anchors.get(clip.tag)
+ a.hand=null
+ if(hand?.length){
+ const hf=phase*(hand.length/3-1),lo=Math.floor(hf)*3,hi=Math.min(lo+3,hand.length-3)
+ const coord=d=>hand[lo+d]+(hand[hi+d]-hand[lo+d])*(hf%1)
+ const px=coord(0),py=coord(1),pz=coord(2)
+ a.hand={x:a.x+(pz*.94-px*.341)*(a.face||a.dir)*.115,y:a.y+py*.252+(-pz*.341-px*.94)*.13}
+ }
  const pose=a.pose??=new Float32Array(size),mix=f%1
  for(let h=0;h<size;h++)pose[h]=clip.values[idx+h]*(1-mix)+clip.values[end+h]*mix
 
  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,boneTex)
  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,3,bones,0,gl.RGBA,gl.FLOAT,pose)
  gl.activeTexture(gl.TEXTURE0)
- gl.uniform4f(at,a.x,a.y,a.dir*.94,-.341)
+ gl.uniform4f(at,a.x,a.y,(a.face||a.dir)*.94,-.341)
  gl.uniform1f(flash,Math.max(0,(a.flash-now)/200))
  for(const d of draws){gl.bindVertexArray(d.vao);gl.bindTexture(gl.TEXTURE_2D,d.tex);gl.drawElements(gl.TRIANGLES,d.n,gl.UNSIGNED_INT,0)}
  }
+ renderGeometry(now)
  animLoop=requestAnimationFrame(frame)
  }
  animLoop=requestAnimationFrame(frame)
@@ -612,29 +663,172 @@ function showTeams(g){
  $('panel').append(item)
  }
 }
-const sheets={"fxAnnette1":8,"fxAnnette2":8,"fxAnnette3":8,"fxArch1":8,"fxArch2":8,"fxArch3":8,"fxBaudouin1":8,"fxBaudouin2":8,"fxBaudouin3":8,"fxClause1":8,"fxClause2":8,"fxClause3":8,"fxCleo1":8,"fxCleo2":4,"fxCleo3":8,"fxDemia1":4,"fxDemia2":8,"fxDemia3":4,"fxDimael1":8,"fxDimael2":8,"fxDimael3":8,"fxEll1":8,"fxEll2":8,"fxEll3":8,"fxEpis1":8,"fxEpis2":8,"fxEpis3":4,"fxFrey1":4,"fxFrey2":8,"fxFrey3":8,"fxGau1":8,"fxGau2":4,"fxGau3":4,"fxJane1":8,"fxJane2":4,"fxKasel1":8,"fxKasel2":8,"fxKasel3":8,"fxKaulah1":4,"fxKaulah2":8,"fxKaulah3":8,"fxKirze1":8,"fxKirze2":8,"fxKirze3":4,"fxLakrak1":8,"fxLakrak2":8,"fxLakrak3":8,"fxLeo1":8,"fxLeo2":8,"fxLeo3":4,"fxLorraine1":8,"fxLorraine2":8,"fxLorraine3":4,"fxLuna1":8,"fxLuna2":8,"fxLuna3":8,"fxMaria1":8,"fxMaria2":8,"fxMaria3":4,"fxMirianne1":4,"fxMirianne2":8,"fxMirianne3":8,"fxMiruru1":8,"fxMiruru2":4,"fxMiruru3":4,"fxMorrah1":8,"fxMorrah2":8,"fxMorrah3":8,"fxNaila1":8,"fxNaila2":8,"fxNaila3":8,"fxPriscilla1":4,"fxPriscilla2":8,"fxPriscilla3":8,"fxReina1":8,"fxReina2":4,"fxReina3":4,"fxRephy1":4,"fxRephy2":4,"fxRephy3":8,"fxRodina1":8,"fxRodina2":8,"fxRodina3":8,"fxRoi1":8,"fxRoi2":8,"fxRoi3":8,"fxSelene1":8,"fxSelene2":8,"fxSelene3":8,"fxSonia1":8,"fxSonia2":8,"fxSonia3":8,"hitAnnette0":6,"hitAnnette1":4,"hitAnnette2":6,"hitAnnette3":6,"hitArch0":4,"hitArch1":6,"hitArch3":6,"hitBaudouin0":6,"hitBaudouin1":6,"hitBaudouin2":6,"hitBaudouin3":6,"hitClause2":6,"hitCleo0":6,"hitCleo1":6,"hitCleo2":6,"hitDemia0":6,"hitDemia1":6,"hitDemia3":6,"hitDimael1":6,"hitDimael2":6,"hitEll0":6,"hitEll1":4,"hitEll2":6,"hitEll3":6,"hitEpis0":6,"hitEpis1":6,"hitEpis2":6,"hitEpis3":4,"hitFrey0":6,"hitFrey1":6,"hitFrey2":6,"hitFrey3":6,"hitGau0":6,"hitGau2":4,"hitJane1":6,"hitJane2":4,"hitJane3":4,"hitKaulah0":6,"hitKaulah1":6,"hitKaulah2":6,"hitKaulah3":4,"hitKirze2":6,"hitKirze3":6,"hitLakrak0":6,"hitLakrak1":6,"hitLakrak2":6,"hitLakrak3":6,"hitLeo0":6,"hitLeo1":6,"hitLeo2":4,"hitLeo3":6,"hitLorraine0":6,"hitLorraine1":6,"hitLorraine2":4,"hitLorraine3":4,"hitLuna1":4,"hitLuna2":6,"hitLuna3":4,"hitMaria0":6,"hitMaria1":4,"hitMaria2":6,"hitMaria3":4,"hitMirianne0":6,"hitMirianne1":6,"hitMirianne3":6,"hitMiruru1":6,"hitMiruru2":6,"hitMiruru3":6,"hitMorrah0":6,"hitMorrah1":4,"hitMorrah2":6,"hitMorrah3":6,"hitNaila1":6,"hitNaila2":6,"hitNaila3":6,"hitPriscilla3":6,"hitReina0":4,"hitReina1":6,"hitReina3":6,"hitRephy0":6,"hitRephy1":6,"hitRephy2":6,"hitRephy3":6,"hitRodina1":6,"hitRodina2":4,"hitRodina3":6,"hitRoi1":6,"hitRoi2":6,"hitRoi3":6,"hitSelene0":6,"hitSelene1":6,"hitSelene2":6,"hitSonia1":6,"hitSonia2":6}
-function burst(a,slot,target,hit=false){
- const name=(hit?'hit':'fx')+code(a.id)+slot,grid=sheets[name]
- if(!grid)return
- const el=document.createElement('div')
- el.className='burst';el.style.backgroundImage='url(battle/'+name+'.jpg?v=7)'
- el.style.backgroundSize=grid*100+'% '+grid*100+'%'
- el.style.width=(!slot?11:hit?16:26)+'%'
- el.style.maskImage='radial-gradient(ellipse,#000 34%,transparent 70%)'
- el.style.aspectRatio='1';el.style.animation='none'
- $('effects').append(el)
- const begin=hit?performance.now():a.time,duration=grid===4?1360:grid*grid*1000/30
- function frame(now){
- const p=Math.max(0,(now-begin)/duration)
- if(p>=1||!el.isConnected||$('battle').hidden){el.remove();return}
- el.style.opacity=Math.min(1,p*18,(1-p)*6)*(hit?.83:1)
- const f=Math.floor(p*grid*grid)
- el.style.backgroundPosition=(f%grid*100/(grid-1))+'% '+(Math.floor(f/grid)*100/(grid-1))+'%'
- el.style.left=(50+target.x*50)+'%';el.style.top=(35-target.y*40)+'%'
- el.style.transform='translate(-50%,-50%) scaleX('+a.dir+')'
- requestAnimationFrame(frame)
+// Batched geometry sampled from the original Unity renderer and particle systems.
+const stageFX=document.createElement('canvas')
+stageFX.width=1280;stageFX.height=712
+stageFX.style.cssText='position:absolute;inset:0;width:100%;height:100%;border-radius:0'
+$('effects').prepend(stageFX)
+const fg=stageFX.getContext('webgl2',{alpha:false,antialias:true}),fxCache=new Map(),playing=[]
+let pipeline,vertex,indexBuffer,loc
+function initEffects(){
+ pipeline=fg.createProgram()
+ function compile(type,source){
+ const sh=fg.createShader(type);fg.shaderSource(sh,'#version 300 es\n'+source);fg.compileShader(sh)
+ if(!fg.getShaderParameter(sh,fg.COMPILE_STATUS))throw Error(fg.getShaderInfoLog(sh))
+ fg.attachShader(pipeline,sh)
  }
- requestAnimationFrame(frame)
+ compile(fg.VERTEX_SHADER,`precision highp float;
+ layout(location=0) in vec3 point;layout(location=1) in vec2 uv;layout(location=2) in vec4 color;
+ uniform mat4 world;uniform vec4 anchor;out vec2 v;out vec4 hue;
+ void main(){
+ vec3 p=(world*vec4(point/512.,1.)).xyz;
+ float x=(p.z*.94-p.x*.341)*anchor.z;
+ float z=-p.z*.341-p.x*.94;
+ gl_Position=vec4(anchor.x+x*.115,.08+.8*(anchor.y+p.y*.252+z*.13),0.,1.);
+ v=vec2(uv.x/4096.,1.-uv.y/4096.);hue=color;
+ }`)
+ compile(fg.FRAGMENT_SHADER,`precision highp float;
+ in vec2 v;in vec4 hue;uniform vec4 tint;uniform sampler2D tex;out vec4 outColor;
+ void main(){vec4 c=texture(tex,v)*hue*tint;float peak=max(max(c.r,c.g),c.b);float white=min(min(c.r,c.g),c.b);outColor=vec4(c.rgb/max(1.,peak)*c.a*(1.-.55*smoothstep(.55,1.,white)),1.);}`)
+ fg.linkProgram(pipeline);if(!fg.getProgramParameter(pipeline,fg.LINK_STATUS))throw Error(fg.getProgramInfoLog(pipeline))
+ fg.useProgram(pipeline)
+ loc=Object.fromEntries(['world','anchor','tint'].map(k=>[k,fg.getUniformLocation(pipeline,k)]))
+ vertex=fg.createBuffer();indexBuffer=fg.createBuffer()
+ fg.bindBuffer(fg.ARRAY_BUFFER,vertex);fg.bindBuffer(fg.ELEMENT_ARRAY_BUFFER,indexBuffer)
+ for(let i=0;i<3;i++){fg.enableVertexAttribArray(i);fg.vertexAttribPointer(i,[3,2,4][i],i===2?fg.UNSIGNED_BYTE:fg.SHORT,i===2,14,[0,6,10][i])}
+ fg.enable(fg.BLEND);fg.blendFunc(fg.ONE,fg.ONE);fg.blendEquation(fg.MAX)
+}
+const identity=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1])
+async function loadEffects(n,k){
+ if(!fg||fxCache.has(n))return
+ if(!pipeline)initEffects()
+ const response=await fetch('battle/'+n+'.fx.gz?v=1')
+ if(!response.ok)throw Error('Missing effects '+n)
+ let data=await response.arrayBuffer()
+ if(new Uint8Array(data)[0]===31)data=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+ const dv=new DataView(data),assets=new Map(),textures=[]
+ let p=0
+ const int=()=>{p+=4;return dv.getInt32(p-4,true)},read=len=>{const b=new Uint8Array(data,p,len);p+=len;return b}
+ const floats=len=>new Float32Array(read(4*len).slice().buffer)
+ function geometry(){
+ const count=int(),size=int()
+ return {verts:read(count*14),indices:read(size*2),size}
+ }
+ try{
+ for(let id=int();id!==-1;id=int()){
+ const frames=int(),count=int(),materials=[],local=[],samples=[]
+ for(let i=0;i<count;i++){
+ const ti=int()
+ if(ti<0){materials.push(null);continue}
+ if(ti===local.length){
+ const img=await createImageBitmap(new Blob([read(int())],{type:'image/png'}),{premultiplyAlpha:'none'})
+ const t=fg.createTexture();textures.push(t);local.push(t);fg.bindTexture(fg.TEXTURE_2D,t)
+ fg.texImage2D(fg.TEXTURE_2D,0,fg.RGBA,fg.RGBA,fg.UNSIGNED_BYTE,img);img.close()
+ fg.texParameteri(fg.TEXTURE_2D,fg.TEXTURE_MIN_FILTER,fg.LINEAR)
+ }
+ const tint=floats(4),mesh=int()?geometry():null
+ materials.push({tex:local[ti],tint,mesh})
+ }
+ for(let f=0;f<frames;f++){
+ const list=[]
+ for(const mat of materials){
+ const kind=int();if(!kind)continue
+ const world=kind===1?floats(16):identity,mesh=kind===2?geometry():mat?.mesh
+ if(mat&&mesh?.size)list.push({mat,world,mesh})
+ }
+ samples.push(list)
+ }
+ for(const mat of materials){
+ if(!mat?.mesh)continue
+ const transforms=samples.map(frame=>frame.find(x=>x.mat===mat)?.world)
+ mat.fixed=transforms.every(m=>m&&m.every((v,i)=>v===transforms[0][i]))
+ }
+ assets.set(id,samples)
+ }
+ const anchors=new Map()
+ if(p<data.byteLength){
+ const count=int()
+ for(let i=0;i<count;i++)anchors.set(new TextDecoder().decode(read(int())),floats(int()*3))
+ }
+ if(p!==data.byteLength)throw Error('Incomplete FX bundle '+n)
+ if(key===k){fxCache.set(n,{assets,textures,anchors});return}
+ }finally{if(!fxCache.has(n))textures.forEach(t=>fg.deleteTexture(t))}
+}
+function playGeometry(a,slot,part,target,begin,flight=0){
+ const frames=fxCache.get(code(a.id))?.assets.get(slot*10+part)
+ if(!frames)return false
+ const speed=part===0||part>=4?a.speed||1:1
+ const duration=flight||frames.length*1000/30/speed
+ playing.push({a,target,frames,begin,duration,flight,part,speed,marks:a.strikes})
+ return true
+}
+function renderGeometry(now){
+ if(!pipeline)return
+ fg.clear(fg.COLOR_BUFFER_BIT)
+ for(let i=playing.length-1;i>=0;i--){
+ const e=playing[i],{a,target,frames,begin,duration,flight,part,speed}=e
+ if(now<begin)continue
+ const p=(now-begin)/duration
+ if(p>=1||(a.clip===6&&part!==1&&!e.start)){playing.splice(i,1);continue}
+ const f=Math.floor((now-begin)*.03*speed)%frames.length
+ const face=a.face||a.dir
+ let x=target.x,y=target.y,dir=face
+ if(flight){
+ const start=e.start??=a.hand||{x:a.x+face*.08,y:a.y+.206}
+ dir=target.x>=start.x?1:-1
+ x=start.x+(target.x-start.x)*p
+ y=start.y+(target.y+.19-start.y)*p
+ }
+ const opacity=Math.min(1,(1-p)*8)*(part===1?.76:1)
+ fg.uniform4f(loc.anchor,x,y,dir,0)
+ for(const {mat,world,mesh} of frames[f]){
+ fg.bindTexture(fg.TEXTURE_2D,mat.tex)
+ const [r,g,b,alpha]=mat.tint
+ let weight=1
+ if(mat.fixed&&(part===0||part>=4)&&e.marks?.length){
+ const d=Math.min(...e.marks.map(time=>Math.abs(now-time)))
+ weight=Math.max(0,1-d/Math.min(duration,350))
+ if(!weight)continue
+ }
+ fg.uniform4f(loc.tint,r,g,b,opacity*alpha*weight)
+ fg.uniformMatrix4fv(loc.world,false,world)
+ fg.bufferData(fg.ARRAY_BUFFER,mesh.verts,fg.STREAM_DRAW)
+ fg.bufferData(fg.ELEMENT_ARRAY_BUFFER,mesh.indices,fg.STREAM_DRAW)
+ fg.drawElements(fg.TRIANGLES,mesh.size,fg.UNSIGNED_SHORT,0)
+ }
+ }
+}
+function beginAction(a,target,slot,id,parts){
+ const now=a.time,combo=slot?0:id%100,part=combo>0&&combo<4?combo+3:0
+ a.strikes=[]
+ if(!playGeometry(a,slot,part,a,now)&&part)playGeometry(a,slot,0,a,now)
+ if(slot)playGeometry(a,slot,3,a,now)
+ const seen=new Set()
+ let offset=0
+ a.travel=[]
+ for(const [skill,len] of parts){
+ const src=match?.units[actors.indexOf(a)]?.byId.get(skill)
+ if(!src)continue
+ if(offset&&slot)playGeometry(a,slot,3+parts.findIndex(p=>p[0]===skill),a,now+offset)
+ for(const mark of src.trigger[27]?.length?src.trigger[27]:['0']){
+ const ids=mark.match(/\[([^\]]+)\]/)?.[1].split(':').map(Number)
+ const t=offset+(parseInt(mark)||0)/a.speed
+ for(const op of src.actions){
+ if(ids&&!ids.includes(op[1])||op[30]?.includes(7)||op[18]||op[19])continue
+ if((op[2]===163||op[2]===164)&&target.dir!==a.dir){
+ const dist=Number(op[11]?.[0]),ms=Number(op[11]?.[1])/a.speed
+ if(Number.isFinite(dist)&&Number.isFinite(ms))a.travel.push({at:now+t,dist:dist*.000108,duration:Math.max(50,ms),relative:op[2]===164})
+ }
+ if(![2,12,14,16,165].includes(op[2])||target===a)continue
+ const delay=op[15]?.[0]||0,arrival=t+delay
+ if(seen.has(arrival)||arrival<1)continue
+ seen.add(arrival);a.strikes.push(now+arrival)
+ const travel=delay||Math.min(arrival,Math.max(100,Math.abs(target.x-a.x)*310))
+ playGeometry(a,slot,2,target,now+arrival-travel,travel)
+ }
+ }
+ offset+=len/a.speed
+ }
 }
 function floating(target,type,value,critical,block,shield){
  const number=document.createElement('div')
@@ -687,7 +881,8 @@ function tick(g){
  const a=actors[i],target=actors[j]
  if(type==='cast'){
  a.time=now;a.clip=value+1;a.target=j;a.duration=critical||900;a.speed=Number(block)||1;a.track=actionTrack(a,value,slot,Array.isArray(shield)?shield:[])
- if(value){burst(a,value,a);const b=$('f'+i)?.querySelectorAll('.skill')[value-1];b?.animate([{filter:'brightness(1.35)'},{filter:'brightness(1)'}],500)}
+ beginAction(a,target,value,slot,shield)
+ if(value){const b=$('f'+i)?.querySelectorAll('.skill')[value-1];b?.animate([{filter:'brightness(1.35)'},{filter:'brightness(1)'}],500)}
  a.action=value?'Skill'+value:'Attack1'
  if(value||now-(voices[i]||-3000)>4500){cue('Voice',a,a.action);voices[i]=now}
  if(value)$('log').textContent=label(a.id)+' · 스킬 '+value+' → '+label(target.id)
@@ -700,9 +895,9 @@ function tick(g){
  if(now-lastHit>100){cue('Hit',a,slot?'Skill'+slot:'Attack1');lastHit=now}
  if(!target.clip){target.time=now;target.clip=5;target.duration=320}
  }
- if(target.effect!==now||target.source!==i){burst(a,slot||0,target,true);target.effect=now;target.source=i}
+ if(target.effect!==now||target.source!==i){playGeometry(a,slot||0,1,target,now);target.effect=now;target.source=i}
  floating(target,type,value,critical,block,shield)
- }else if(type==='dead'){a.time=now;a.clip=6;cue('Voice',a,'Dead1')}
+ }else if(type==='dead'){a.move=null;a.travel=[];a.time=now;a.clip=6;cue('Voice',a,'Dead1')}
  }
  if(g.win!=null){
  $('change').hidden=false;$('shell').classList.add('finished')
