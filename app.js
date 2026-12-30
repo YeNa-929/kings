@@ -132,16 +132,30 @@ async function fight(id){
  match.moves=[]
  showTeams({side:0,deck:b.deck,enemy:b.name})
  bgm('ArenaBattle01BGM');tick(match.packet());$('log').textContent='자동 전투 · AUTO를 눌러 개별 해제'
- let next=performance.now()+1100
+ const ready=performance.now()+3000
+ for(const a of actors)a.ready=ready
+ const epoch=ready+300
+ let next=epoch+50
+ const count=document.createElement('strong')
+ count.style.cssText='position:absolute;top:48%;left:50%;transform:translate(-50%,-50%);font:italic 900 13cqw Georgia;color:#ffcf58;-webkit-text-stroke:.24cqw #381809;text-shadow:0 .5cqw .45cqw #120800;pointer-events:none;z-index:5'
+ $('stage').append(count)
+ function countdown(){
+ const left=ready-performance.now()
+ if(key!==k||!match||left<=0){count.remove();return}
+ count.textContent=Math.ceil(left/1000)
+ requestAnimationFrame(countdown)
+ }
+ countdown()
  function advance(){
  if(key!==k||!match)return
  const now=performance.now()
  while(next<=now&&match.winner==null){match.step();next+=50}
- tick(match.packet())
+ const packet=match.packet();packet.epoch=epoch
+ tick(packet)
  if(match.winner!==null)saving=report(fightId,match,k)
  else timer=setTimeout(advance,Math.max(1,next-performance.now()))
  }
- timer=setTimeout(advance,1100)
+ timer=setTimeout(advance,3350)
 }
 
 function createBattle(data,first,second,seed,boost=true){
@@ -226,7 +240,7 @@ class Battle{
  if(boost){
   a.baseMax=a.max; a.baseDef=a.def
   a.hp=a.max=Math.round(a.max*1.5)
-  a.def=a.def.map(value=>Math.round(value*1.25))
+  a.def=a.def.map(value=>value*1.25)
  }
  a.active=new Set([...h.skills,...src.creature.slice(49,51).flat().filter(Boolean),h.weapon.effect])
  for(const x of h.applied)if(x[2]===214)a.active.add(+x[11][0])
@@ -249,7 +263,7 @@ class Battle{
  allies(a){return this.units.filter(u=>u.hp>0&&a.side===u.side)}
  targets(a,s,last){
  const r=s.trigger,k=r[35]
- if(r[0]===90000850)return this.allies(a).filter(x=>x.hp).sort((x,y)=>(y.damage||0)-(x.damage||0)).slice(0,r[36])
+ if(k===40)return this.allies(a).filter(x=>x.hp).sort((x,y)=>(y.damage||0)-(x.damage||0)).slice(0,r[36])
  if(k===0)return [a]
  if([1,2,3,4].includes(k)&&last?.hp)return [last]
  let friend=[5,7,8,10,11,13,14,16,17,19,20,22,23,25,26,28,30,31,33,34].includes(k)
@@ -281,9 +295,9 @@ class Battle{
  this.enqueue(a,s,target,this.t,1,0)
  }
  }
- enqueue(a,s,last,time,depth,slot,speed=1){
+ enqueue(a,s,last,time,depth,slot,speed=1,selected){
  if(!s||depth>6||this.q.length>650)return
- const r=s.trigger,ts=this.targets(a,s,last)
+ const r=s.trigger,ts=selected||this.targets(a,s,last)
  const marks=r[27]?.length?r[27]:['0']
  for(const z of marks){
  const ids=z.match(/\[([^\]]+)\]/)?.[1]?.split(':').map(Number)
@@ -298,12 +312,16 @@ class Battle{
  const enemies=this.units.filter(x=>x.side!==a.side&&x.hp>0).sort((x,y)=>y.rank-x.rank)
  group=op[7]>=4000||op[8]>=3000?enemies:enemies.slice(0,1)
  }
- if(op[3]===1&&op[7]>=3000&&ts[0]?.side!==a.side)group=this.units.filter(x=>x.side!==a.side&&x.hp>0)
+ if(op[3]===1&&op[7]>=3000&&ts[0]){
+ const side=op[4]===1?1-ts[0].side:ts[0].side
+ group=this.units.filter(x=>x.side===side&&x.hp>0&&(side===a.side||!this.has(x,155)))
+ }
+ if([2,4,5,6,165].includes(op[2]))group=group.filter(x=>x.side===a.side)
  prev=group
  for(const u of group)this.q.push({when:when+(op[15]?.[0]||0),a,u,op,s,depth,slot})
  }
  }
- if(r[8]&&slot>0&&depth<4)this.enqueue(a,a.byId.get(r[8]),ts[0],time+Math.max(0,r[25]?.[0]||0),depth+1,slot,speed)
+ if(r[8]&&slot>0&&depth<4)this.enqueue(a,a.byId.get(r[8]),ts[0],time+Math.max(0,r[25]?.[0]||0)/speed,depth+1,slot,speed)
  }
  cast(a,slot){
  if(slot>0&&a?.hp&&a.busy>this.t&&slot<=3&&Number.isInteger(slot)&&a.mp>=a.byId.get(a.skills[slot]).trigger[16]&&!(a.cd[a.skills[slot]]>this.t)){a.queued=slot;return true}
@@ -315,7 +333,7 @@ class Battle{
  if(slot&&a.id===83&&r[17])a.hp=Math.max(1,a.hp-Math.floor(a.hp*r[17]/1000))
  a.mp-=r[16];a.cd[id]=this.t+r[19]
  if(!slot){a.combo=r[8]&&a.byId.has(r[8])?r[8]:0;a.mp=Math.min(6000,a.mp+450)}
- const speed=slot?1:clamp(1+this.stat(a,106)/1000,.35,3)
+ const speed=clamp(1+this.stat(a,106)/1000,.35,3)
  const parts=[]
  let step=r,duration=0
  while(step&&parts.length<5){
@@ -326,7 +344,7 @@ class Battle{
  a.busy=this.t+(duration||r[23]||100)/speed
  a.next=a.busy
  this.fx.push(['cast',a.i,ts[0].i,slot,id,Math.round(a.busy-this.t),speed,parts])
- this.enqueue(a,s,ts[0],this.t,0,slot,speed)
+ this.enqueue(a,s,ts[0],this.t,0,slot,speed,ts)
  this.proc(a,4,ts[0],id)
  if(slot)this.proc(a,35,ts[0],id)
  return true
@@ -368,7 +386,7 @@ class Battle{
  let def=Math.max(0,original-this.stat(a,57))
  if(boost){
   // Apply the same relative arena mitigation even when defence is bypassed.
-  const pierce=s.actions.find(x=>x[2]===202&&!x[18]&&!x[19]&&!x[30]?.includes(7)&&+x[11]?.[0]===r[0]&&+x[11]?.[1]===op[1]&&x[11]?.[2]==='PiercePower')
+  const pierce=s.actions.find(x=>[196,202].includes(x[2])&&!x[18]&&!x[19]&&!x[30]?.includes(7)&&+x[11]?.[0]===r[0]&&+x[11]?.[1]===op[1]&&x[11]?.[2]==='PiercePower')
   if(String(v[2]).includes('IgnoreDefence'))def=0
   else if(pierce)def*=1-clamp(num(pierce[11][3])/1000,0,1)
   raw*=(1000+original)/(1000+enhanced)
@@ -400,6 +418,7 @@ class Battle{
  }
  step(){
  if(this.winner!=null)return
+ const firstEvent=this.fx.length
  this.t+=50
  for(const a of this.units){
  if(!a.hp)continue
@@ -411,7 +430,12 @@ class Battle{
  }
  let todo=this.q.filter(e=>e.when<=this.t);this.q=this.q.filter(e=>e.when>this.t)
  todo.sort((a,b)=>a.when-b.when)
- for(const e of todo)this.hit(e)
+ for(const e of todo){
+ const i=this.fx.length
+ this.hit(e)
+ for(let j=i;j<this.fx.length;j++)this.fx[j].at=e.when
+ }
+ for(let i=firstEvent;i<this.fx.length;i++)this.fx[i].at??=this.t
  const score=[0,1].map(side=>this.units.filter(a=>a.side===side&&a.hp>0).reduce((v,a)=>v+10+a.hp/a.max,0))
  if(!score[0]||!score[1]||this.t>=90000)this.winner=score[0]===score[1]?-1:+(score[1]>score[0])
  }
@@ -531,8 +555,8 @@ function actionTrack(a,slot,id,parts){
  if(id===1810)return sequence(['Skill1-3'])
  if(id===910)return sequence(['Skill1-1','Skill1-2','Skill1-3'])
  if(!m.has(tag)&&m.has(tag+'-1'))return sequence([...m.keys()].filter(k=>k.startsWith(tag+'-')).sort())
- const matched=[...m.values()].filter(c=>/^(Skill|Attack)[123]_/.test(c.tag)&&!c.tag.includes('-')&&Math.abs(c.len-a.duration)<101)
- if(matched.length===1&&(!m.has(tag)||Math.abs(m.get(tag).len-a.duration)>101))return matched
+ const matched=[...m.values()].filter(c=>/^(Skill|Attack)[123]_/.test(c.tag)&&!c.tag.includes('-')&&Math.abs(c.len-a.duration*a.speed)<101)
+ if(matched.length===1&&(!m.has(tag)||Math.abs(m.get(tag).len-a.duration*a.speed)>101))return matched
  return sequence([tag])
 }
 
@@ -547,13 +571,13 @@ function startScene(ids){
  const index=row.indexOf(id)-(row.length-1)/2,lane=-.245+index*.232+(rank===20?.089:0)
  const home=-dir*((melee?.104:rank===20?.46:.716)+Math.abs(index)*.036)
  const bar=document.createElement('div');bar.className='hp'+(own?'':' foe');bar.innerHTML='<u></u>';$('stage').append(bar)
- return {id,m:assets.get(code(id)),dir,bar,melee,x:-dir*(1.02+.065*(i%4)),home,lane,y:lane,clip:0,time:0,flash:0}})
+ return {id,m:assets.get(code(id)),dir,bar,melee,x:-dir*((melee?.405:rank===20?.55:.75)+Math.abs(index)*.04),home,lane,y:lane,clip:0,time:0,flash:0}})
  if(!gl||!program)return
  gl.viewport(0,0,scene.width,scene.height)
  const at=gl.getUniformLocation(program,'at'),flash=gl.getUniformLocation(program,'flash')
  function frame(now){
  if($('battle').hidden)return
- const dt=Math.min(60,now-prev);prev=now
+ const dt=Math.min(100,now-prev);prev=now
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
  for(const a of actors){
  if(!a.m)continue
@@ -570,15 +594,16 @@ function startScene(ids){
  }
  }
  if(live&&a.move){
+ a.entered=true
  const m=a.move,p=Math.min(1,(now-m.at)/m.duration)
  a.x=m.x+(m.end-m.x)*p;a.y=m.y+(m.lane-m.y)*p
  if(p>=1)a.move=null
- }else if(live&&(!a.entered||a.melee&&enemy&&a.clip<=1)){
+ }else if(live&&now>=(a.ready||0)&&a.clip===0&&(!a.entered||a.melee&&enemy)){
  const dx=!a.entered?a.home-a.x:t.x-a.x,dy=!a.entered?0:t.y-a.y
  const dist=Math.hypot(dx,dy*.45)
  const gap=a.entered?.195:0
  if(dist>gap+.006){
- const step=Math.min(dt*.00114,dist-gap)/dist
+ const step=Math.min(Math.min(dt,now-(a.ready||0))*.00114,dist-gap)/dist
  a.x+=dx*step;a.y+=dy*step;run=true
  }else a.entered=true
  }
@@ -586,7 +611,7 @@ function startScene(ids){
  a.bar.style.left=(50+a.x*50)+'%';a.bar.style.top=(26-a.y*40)+'%'
  let elapsed=Math.max(0,now-a.time)
  if(a.clip>0&&a.clip<6&&elapsed>=a.duration)a.clip=0
- const k=run&&clips[8]&&a.clip<2?8:a.clip
+ const k=run&&clips[8]&&a.clip===0?8:a.clip
  let clip=clips[k],pos=elapsed
  if(k>=1&&k<=4){
  pos*=a.speed||1
@@ -758,7 +783,8 @@ function playGeometry(a,slot,part,target,begin,flight=0){
  const frames=fxCache.get(code(a.id))?.assets.get(slot*10+part)
  if(!frames)return false
  const speed=part===0||part>=4?a.speed||1:1
- const duration=flight||frames.length*1000/30/speed
+ const natural=frames.length*1000/30/speed
+ const duration=flight||(part===3&&a.duration>natural?a.duration:natural)
  playing.push({a,target,frames,begin,duration,flight,part,speed,marks:a.strikes})
  return true
 }
@@ -877,10 +903,17 @@ function tick(g){
  b.title='스킬 '+(z+1)+' · 마나 '+cost/1000
  })
  }
- for(const [type,i,j,value,slot,critical,block,shield] of g.events){
+ for(const event of g.events){
+ const [type,i,j,value,slot,critical,block,shield]=event
+ const stamp=g.epoch!=null&&event.at!=null?g.epoch+event.at:now
  const a=actors[i],target=actors[j]
  if(type==='cast'){
- a.time=now;a.clip=value+1;a.target=j;a.duration=critical||900;a.speed=Number(block)||1;a.track=actionTrack(a,value,slot,Array.isArray(shield)?shield:[])
+ a.time=stamp;a.clip=value+1;a.target=j;a.duration=critical||900;a.speed=Number(block)||1;a.track=actionTrack(a,value,slot,Array.isArray(shield)?shield:[])
+ // Map every clip to its authored action window, including chained attacks.
+ if(!a.track.length&&value===0&&a.m?.clips[1])a.track=[a.m.clips[1]]
+ const windows=shield?.map(p=>p[1]).filter(ms=>ms>0)||[]
+ const total=a.track.reduce((sum,c)=>sum+c.len,0)
+ a.track=a.track.map((c,i)=>({...c,len:windows.length===a.track.length?windows[i]:c.len*a.duration*a.speed/total}))
  beginAction(a,target,value,slot,shield)
  if(value){const b=$('f'+i)?.querySelectorAll('.skill')[value-1];b?.animate([{filter:'brightness(1.35)'},{filter:'brightness(1)'}],500)}
  a.action=value?'Skill'+value:'Attack1'
@@ -895,7 +928,7 @@ function tick(g){
  if(now-lastHit>100){cue('Hit',a,slot?'Skill'+slot:'Attack1');lastHit=now}
  if(!target.clip){target.time=now;target.clip=5;target.duration=320}
  }
- if(target.effect!==now||target.source!==i){playGeometry(a,slot||0,1,target,now);target.effect=now;target.source=i}
+ if(target.effect!==stamp||target.source!==i){playGeometry(a,slot||0,1,target,stamp);target.effect=stamp;target.source=i}
  floating(target,type,value,critical,block,shield)
  }else if(type==='dead'){a.move=null;a.travel=[];a.time=now;a.clip=6;cue('Voice',a,'Dead1')}
  }
